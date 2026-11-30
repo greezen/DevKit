@@ -1,0 +1,17 @@
+{
+  "identifier": "main",
+  "description": "Local toolkit window",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "allow-copy-text",
+    "allow-read-text",
+    "allow-read-image",
+    "allow-copy-png",
+    "allow-list-monitors",
+    "allow-capture-screen",
+    "allow-pin-png"
+  ]
+}

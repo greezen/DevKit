@@ -1,0 +1,12 @@
+{
+  "identifier": "pin",
+  "description": "Pinned image windows",
+  "windows": [
+    "pin-*"
+  ],
+  "permissions": [
+    "core:window:allow-close",
+    "core:window:allow-start-dragging",
+    "allow-pin-image"
+  ]
+}

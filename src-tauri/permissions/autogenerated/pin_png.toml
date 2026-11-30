@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pin-png"
+description = "Enables the pin_png command without any pre-configured scope."
+commands.allow = ["pin_png"]
+
+[[permission]]
+identifier = "deny-pin-png"
+description = "Denies the pin_png command without any pre-configured scope."
+commands.deny = ["pin_png"]
