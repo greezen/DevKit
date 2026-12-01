@@ -67,3 +67,22 @@ jobs:
           name: DevKit-${{ matrix.platform }}
           path: src-tauri/target/release/bundle/${{ matrix.package }}
           if-no-files-found: error
+
+  release:
+    name: Attach release installers
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    concurrency:
+      group: devkit-release-assets
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Publish installers for the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/release.py
