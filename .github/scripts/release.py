@@ -90,8 +90,10 @@ def main():
                 raise ValueError(f"Existing asset differs from build {run_id}: {name}")
         if not release:
             flags = ["--prerelease"] if "-" in version else []
+            notes = Path("docs/releases", f"{tag}.md")
+            notes_args = ["--notes-file", str(notes)] if notes.is_file() else ["--notes", "在 Assets 中下载对应平台的安装包。"]
             gh("release", "create", tag, "--verify-tag", "--draft", "--title", f"DevKit {tag}",
-               "--notes", "在 Assets 中下载对应平台的安装包。", *flags)
+               *notes_args, *flags)
         for path in paths:
             if path.name not in existing:
                 gh("release", "upload", tag, str(path))

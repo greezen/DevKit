@@ -118,6 +118,8 @@ export default {
 
 ## GitHub 自动打包
 
+版本更新记录见 [v0.1.1 更新说明](docs/releases/v0.1.1.md)。
+
 将本目录作为仓库根目录，保留 `.github/workflows/desktop.yml`、`package-lock.json` 和 `src-tauri/Cargo.lock`。向 `main` 或 `master` 推送、推送 `v*` 标签，或手动运行 **Desktop packages**，会触发四个独立的构建任务。
 
 | Actions 工件 | 平台 | 安装包 |
@@ -129,6 +131,6 @@ export default {
 
 每个任务安装锁定依赖、执行测试、构建原生安装包，然后上传到该次运行的 **Artifacts**。构建任务使用只读权限，发布任务单独使用写权限上传安装包。macOS 使用 ad-hoc 签名，Windows 安装包未配置发布者证书；对外发布的公证或签名需使用发布者自己的凭据。
 
-推送与应用版本匹配的标签（例如 `v0.1.0`）后，四个构建任务全部成功时，工作流会将原始安装包上传到 [GitHub Releases](https://github.com/greezen/DevKit/releases)。新 Release 在四个附件通过 SHA-256 核对后发布。已有 Release 缺少附件时，分支构建也可从其标签对应的成功构建中补传；同名附件会保留。
+推送与应用版本匹配的标签（例如 `v0.1.1`）后，四个构建任务全部成功时，工作流会将原始安装包上传到 [GitHub Releases](https://github.com/greezen/DevKit/releases)。新 Release 使用 `docs/releases/<标签>.md` 中的更新说明，在四个附件通过 SHA-256 核对后发布。已有 Release 缺少附件时，分支构建也可从其标签对应的成功构建中补传。已上传的同名附件会保留。
 
 打开 [Desktop packages 构建记录](https://github.com/greezen/DevKit/actions/workflows/desktop.yml)，选择一次成功的运行，在页面底部的 **Artifacts** 下载对应平台的安装包。

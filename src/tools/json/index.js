@@ -1,9 +1,10 @@
+import { version } from '../../../package.json';
 import { formatJson } from './format.js';
 import './json.css';
 
 const sample = [
   '{',
-  '  "name":"devkit","version":"0.1.0",',
+  `  "name":"devkit","version":"${version}",`,
   '  "description":"Developer toolbox",',
   '  "tools":["json","jwt","base64"],',
   '  "settings":{"indent":2,"offline":true},',
