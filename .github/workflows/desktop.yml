@@ -69,6 +69,12 @@ jobs:
       - name: Test native modules
         run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
 
+      - name: Test macOS keyboard decoding
+        if: runner.os == 'macOS'
+        run: |
+          clang -fobjc-arc -Wall -Wextra -Werror -framework AppKit -framework ApplicationServices -framework Carbon .github/scripts/test_snippets_macos.m -o "$RUNNER_TEMP/test-snippets-macos"
+          "$RUNNER_TEMP/test-snippets-macos"
+
       - name: Test text expansion in another X11 application
         if: runner.os == 'Linux'
         run: xvfb-run -a dbus-run-session -- /usr/bin/python3 .github/scripts/test_snippets_x11.py src-tauri/target/release/devkit

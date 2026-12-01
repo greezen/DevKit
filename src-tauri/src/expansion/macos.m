@@ -14,6 +14,18 @@ typedef struct {
 } Observer;
 
 static const int64_t ownEvent = 0x444b545850;
+static int candidateKey(CGEventRef event, bool tracking) {
+    if (CGEventGetFlags(event) & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl | kCGEventFlagMaskAlternate)) return -1;
+    if (tracking && CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode) == kVK_Delete) return -2;
+    // AppKit applies the keyboard layout and current modifiers even for a keycode-only event.
+    NSString *characters = [NSEvent eventWithCGEvent:event].characters;
+    if (characters.length != 1) return -1;
+    unichar c = [characters characterAtIndex:0];
+    if (c == ':' || (tracking && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                                  (c >= '0' && c <= '9') || c == '_' || c == '-'))) return c;
+    return -1;
+}
+
 static AXUIElementRef copyTarget(pid_t *pid) {
     NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
     if (!front || front.processIdentifier == getpid() || IsSecureEventInputEnabled()) return NULL;
@@ -48,23 +60,9 @@ static CGEventRef observe(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
             return event;
         }
         if (CGEventGetIntegerValueField(event, kCGEventSourceUserData) == ownEvent) return event;
-        int key = -1;
         CGKeyCode code = CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
         if (type == kCGEventFlagsChanged && (code == kVK_Shift || code == kVK_RightShift)) return event;
-        if (type == kCGEventKeyDown && !(CGEventGetFlags(event) &
-                (kCGEventFlagMaskCommand | kCGEventFlagMaskControl | kCGEventFlagMaskAlternate))) {
-            bool tracking = observer->tracking(observer->rust);
-            if (tracking && code == kVK_Delete) {
-                key = -2;
-            } else {
-                UniChar character = 0;
-                UniCharCount length = 0;
-                CGEventKeyboardGetUnicodeString(event, 1, &length, &character);
-                if (length == 1 && (character == ':' || (tracking &&
-                        ((character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
-                         (character >= '0' && character <= '9') || character == '_' || character == '-')))) key = character;
-            }
-        }
+        int key = type == kCGEventKeyDown ? candidateKey(event, observer->tracking(observer->rust)) : -1;
         pid_t pid = 0;
         AXUIElementRef target = key == -1 ? NULL : copyTarget(&pid);
         observer->key(observer->rust, target ? key : -1, pid, target);
@@ -79,7 +77,9 @@ int dk_mac_watch(void *rust, bool prompt, bool (*tracking)(void *), bool (*runni
         if (!CGPreflightListenEventAccess() && !(prompt && CGRequestListenEventAccess())) {
             ready(rust, 1); return 1;
         }
-        if (!CGPreflightPostEventAccess() && !(prompt && CGRequestPostEventAccess())) {
+        NSDictionary *options = prompt ? @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES} : nil;
+        if (!AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options) ||
+                (!CGPreflightPostEventAccess() && !(prompt && CGRequestPostEventAccess()))) {
             ready(rust, 2); return 2;
         }
         Observer observer = {rust, tracking, running, ready, key, NULL};
