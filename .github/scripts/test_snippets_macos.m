@@ -118,6 +118,37 @@ static void privatePost(pid_t pid, CGEventRef event) {
         ++postedChunks;
     }
 }
+// Range synchronization is driven by the fixture, including time spent waiting for the renderer.
+// A busy or headless runner must exercise the same before/after-deadline cases.
+static NSTimeInterval fixtureTime;
+@interface FixtureClock : NSObject
++ (instancetype)processInfo;
+- (NSTimeInterval)systemUptime;
+@end
+@implementation FixtureClock
++ (instancetype)processInfo { return [self new]; }
+- (NSTimeInterval)systemUptime { return fixtureTime; }
+@end
+@interface FixtureThread : NSThread
+@end
+@implementation FixtureThread
++ (void)sleepForTimeInterval:(NSTimeInterval)interval { fixtureTime += interval; }
+@end
+
+// The production writer still builds real CGEvents. No WindowServer connection is needed to
+// encode their keycodes/Unicode or deliver them to the process-local editing model above.
+static CGEventSourceRef privateSource(CGEventSourceStateID state) {
+    assert(state == kCGEventSourceStatePrivate);
+    return (CGEventSourceRef)CFRetain(CFSTR("test source"));
+}
+static CGEventRef privateKeyboardEvent(CGEventSourceRef source, CGKeyCode code, bool down) {
+    assert(CFEqual(source, CFSTR("test source")));
+    return CGEventCreateKeyboardEvent(NULL, code, down);
+}
+#define NSProcessInfo FixtureClock
+#define NSThread FixtureThread
+#define CGEventSourceCreate privateSource
+#define CGEventCreateKeyboardEvent privateKeyboardEvent
 #define CGPreflightListenEventAccess() true
 #define CGRequestListenEventAccess() true
 #define CGPreflightPostEventAccess() true
@@ -133,6 +164,10 @@ static void privatePost(pid_t pid, CGEventRef event) {
 #define AXUIElementSetAttributeValue privateSet
 #define CGEventPostToPid privatePost
 #import "../../src-tauri/src/expansion/macos.m"
+#undef NSProcessInfo
+#undef NSThread
+#undef CGEventSourceCreate
+#undef CGEventCreateKeyboardEvent
 
 static void replaceClassMethod(Class cls, SEL selector, id block) {
     Method method = class_getClassMethod(cls, selector);
@@ -293,10 +328,16 @@ static void testDelayedAccessibilityText(void) {
 
     for (NSString *stale in @[@":tt", @"preceding:tt"]) {
         [editor setString:stale];
+        fixtureTime = 0.0;
         onRangeRead = ^(unsigned count) { if (count == 3) [editor appendString:@"t"]; };
-        assert(currentSample(RequireSuffix, &revision, &caret, &verified));
-        assert(verified && caret == (int64_t)editor.length && rangeReads == 3);
+        bool matched = currentSample(RequireSuffix, &revision, &caret, &verified);
+        if (!matched) fprintf(stderr, "Delayed range: %u samples in %.0f ms\n", rangeReads, fixtureTime * 1000);
+        assert(matched && verified && caret == (int64_t)editor.length && rangeReads == 3);
+        assert(fixtureTime >= 0.039 && fixtureTime <= 0.041);
     }
+    // Even an exact result must be discarded if the AX request returned after the timeout.
+    onRangeRead = ^(unsigned count) { if (count == 1) fixtureTime += 0.150; };
+    assert(!currentSample(RequireSuffix, &revision, &caret, &verified) && !verified && rangeReads == 1);
     onRangeRead = nil;
     [editor setString:@":xxx"];
     assert(!currentSample(TrackWithoutRange, &revision, &caret, &verified) && !verified && rangeReads > 1);
