@@ -2,6 +2,7 @@ import './style.css';
 import { tools } from './registry.js';
 import { icon } from './icons.js';
 import { readIds, saveIds } from './storage.js';
+import { initTheme } from './theme.js';
 import { version } from '../package.json';
 
 const primaryKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
@@ -26,7 +27,9 @@ app.innerHTML = `
   </aside>
   <button id="backdrop" aria-label="关闭侧栏" hidden></button>
   <main class="main-shell">
-    <header class="topbar"><button class="icon-button" id="sidebar-toggle" aria-label="切换侧栏" title="切换侧栏">${icon('panel', 19)}</button><i class="bar-divider"></i><span class="crumb-root">工作台</span>${icon('right', 12)}<span id="crumb"></span><span class="local-tag">${icon('shield', 15)}本地处理</span></header>
+    <header class="topbar"><button class="icon-button" id="sidebar-toggle" aria-label="切换侧栏" title="切换侧栏">${icon('panel', 19)}</button><i class="bar-divider"></i><span class="crumb-root">工作台</span>${icon('right', 12)}<span id="crumb"></span><span class="local-tag">${icon('shield', 15)}本地处理</span>
+      <label class="theme-picker"><span>外观</span><select id="theme-mode" aria-label="外观"><option value="system">随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+    </header>
     <div class="workspace"><div class="inner"><div id="page-head"></div><div id="content"></div></div></div>
     <footer class="statusbar"><span><i class="status-dot"></i>就绪</span><button type="button" id="shortcuts">${icon('keyboard', 15)} 快捷键</button></footer>
   </main>
@@ -37,6 +40,7 @@ app.innerHTML = `
   <div id="toast" role="status" aria-live="polite" hidden></div>`;
 
 const $ = selector => app.querySelector(selector);
+initTheme($('#theme-mode'));
 const search = $('#search');
 const content = $('#content');
 const heading = $('#page-head');

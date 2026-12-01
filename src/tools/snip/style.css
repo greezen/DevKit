@@ -4,13 +4,13 @@
 .snip-card { border: 1px solid var(--border); background: var(--surface); border-radius: 12px; overflow: hidden; }
 .snip-head { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 18px; border-bottom: 1px solid var(--border); }
 .snip-head span { color: var(--muted); font: 12px var(--mono); }
-.snip-stage { display: grid; place-items: center; min-height: 330px; padding: 24px; background-color: #f9f9fd; background-image: radial-gradient(#d8d5e4 1px, transparent 1px); background-size: 12px 12px; }
+.snip-stage { display: grid; place-items: center; min-height: 330px; padding: 24px; background-color: var(--surface-subtle); background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 12px 12px; }
 .snip-empty { display: grid; justify-items: center; gap: 8px; text-align: center; color: var(--muted); font-size: 13px; }
-.snip-empty svg { color: #9985c6; margin-bottom: 5px; }
+.snip-empty svg { color: var(--accent); margin-bottom: 5px; }
 .snip-empty strong { color: var(--text); font-size: 14px; }
 .snip-frame { position: relative; line-height: 0; max-width: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; touch-action: none; cursor: crosshair; }
 .snip-frame img { display: block; width: auto; height: auto; max-width: 100%; max-height: 55vh; pointer-events: none; }
 .snip-selection { position: absolute; border: 2px solid #fff; outline: 1px solid #7855de; box-shadow: 0 0 0 100vmax #15132375; pointer-events: none; }
 .snip-footer { padding: 13px 16px; border-top: 1px solid var(--border); }
 .snip-message { margin: 0; min-height: 1.5em; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.snip-error { color: #b73e4c; }
+.snip-error { color: var(--danger); }

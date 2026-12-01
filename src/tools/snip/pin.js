@@ -1,3 +1,6 @@
+import { initTheme } from '../../theme.js';
+
+initTheme();
 const image = document.querySelector('img');
 const status = document.querySelector('output');
 const pin = window.__TAURI__?.window.getCurrentWindow();

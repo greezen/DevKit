@@ -2,7 +2,8 @@
 .tp-switcher { display: flex; flex-wrap: wrap; gap: 4px; justify-self: start; padding: 4px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
 .tp-mode, .tp-link, .tp-primary { font: inherit; font-weight: 550; font-size: 13px; cursor: pointer; }
 .tp-mode { border: 0; border-radius: 6px; padding: 7px 16px; background: transparent; color: var(--muted); }
-.tp-mode[aria-pressed=true] { color: var(--accent); background: color-mix(in srgb, var(--accent) 11%, var(--surface)); }
+.tp-mode:hover { background: var(--surface-hover); }
+.tp-mode[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
 .tp-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
 .tp-card { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); }
 .tp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 50px; padding: 0 18px; border-bottom: 1px solid var(--border); }
@@ -13,15 +14,17 @@
 .tp-field :is(input, select, textarea) { box-sizing: border-box; width: 100%; border: 1px solid var(--border); border-radius: 7px; padding: 9px 10px; color: var(--text); background: var(--surface); font: inherit; font-size: 14px; }
 .tp-field :is(textarea, input) { font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); line-height: 1.6; }
 .tp-field textarea { resize: vertical; min-height: 85px; }
-.tool-panel :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tp-field :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+.tool-panel :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .tp-hint, .tp-message { color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .tp-actions { display: flex; gap: 10px; align-items: center; padding: 0 18px 18px; margin-top: auto; }
 .tp-link { padding: 4px 0; background: transparent; color: var(--accent); border: 0; }
-.tp-link:disabled { color: var(--muted); opacity: .65; cursor: default; }
-.tp-primary { padding: 9px 17px; background: var(--accent); border: 1px solid transparent; border-radius: 7px; color: white; }
-.tp-primary:disabled { opacity: .65; }
+.tp-link:disabled { color: var(--muted); opacity: 1; cursor: default; }
+.tp-primary { padding: 9px 17px; background: var(--primary-bg); border: 1px solid transparent; border-radius: 7px; color: var(--on-primary); }
+.tp-primary:hover:enabled { background: var(--primary-hover); }
+.tp-primary:disabled { color: var(--muted); background: var(--surface-subtle); border-color: var(--border); opacity: 1; cursor: default; }
 .tp-result { flex: 1; min-height: 160px; padding: 18px; margin: 0; line-height: 1.75; font-size: 14px; font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tp-empty { color: var(--muted); font-family: inherit; font-size: 13px; }
 .tp-message { min-height: 1.6em; margin: 0; padding: 0 18px 14px; }
-.tp-message.tp-error { color: #bd3b39; }
+.tp-message.tp-error { color: var(--danger); }
 @media(max-width: 900px) { .tp-grid { grid-template-columns: minmax(0, 1fr); } .tp-result { min-height: 100px; } }

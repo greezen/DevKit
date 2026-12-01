@@ -6,6 +6,7 @@
   ],
   "permissions": [
     "core:default",
+    "core:app:allow-set-app-theme",
     "allow-copy-text",
     "allow-read-text",
     "allow-read-image",
