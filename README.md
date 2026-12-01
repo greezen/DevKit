@@ -53,9 +53,17 @@ from datetime import date
 print(date.today().isoformat(), end="")
 ```
 
+要插入本机 PHP 版本，类型选 PHP，缩写填 `:phpver`。将以下完整的 PHP CLI 文件保存为脚本。`echo` 的输出就是展开结果。
+
+```php
+<?php
+echo PHP_VERSION;
+```
+
 | 类型 | 本机解释器 |
 | --- | --- |
 | Python | macOS、Linux 使用 `python3`。Windows 依次尝试 `py -3`、`python`、`python3` |
+| PHP | 使用本机的 `php` 命令。找不到命令时，请安装 PHP CLI，将其可执行文件所在目录加入 `PATH`，重新打开 DevKit |
 | JavaScript | Node.js 的 `node`，按 CommonJS 执行。可用 `process.stdout.write()` 输出 |
 | Shell | macOS、Linux 使用 `/bin/sh`。Windows 使用 `cmd.exe` 执行批处理语法 |
 | PowerShell | 使用 `pwsh`。Windows 还可使用 `powershell.exe`，须允许执行本地脚本 |

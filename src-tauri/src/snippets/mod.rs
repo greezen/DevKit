@@ -51,7 +51,7 @@ fn validate(entries: &[StoredSnippet]) -> Result<(), String> {
         }
         if !matches!(
             entry.kind.as_str(),
-            "text" | "python" | "javascript" | "shell" | "powershell"
+            "text" | "python" | "javascript" | "php" | "shell" | "powershell"
         ) {
             return Err(format!("未知的短语类型：{}", entry.kind));
         }

@@ -51,6 +51,7 @@ def check(binary, directory):
             f"gate = Path({str(resume)!r})\nwhile not gate.exists(): time.sleep(0.01)\ngate.unlink()\n"
             f"print('late', end='', flush=True)\nPath({str(finished)!r}).touch()")
     rules = [rule(":sig", "你好\n:sig"), rule(":calc", "print(6 * 7, end='')", "python"),
+             rule(":php", "<?php echo '结果 ', 6 * 7;", "php"),
              rule(":off", "disabled", enabled=False), rule(":slow", slow, "python")]
     (config / "snippets.json").write_text(json.dumps(rules))
     (config / "expansion-enabled").write_text("1")
@@ -116,6 +117,9 @@ def check(binary, directory):
         type_text(" :calc")
         result += " 42"
         await_text(result)
+        type_text(" :php")
+        result += " 结果 42"
+        await_text(result)
         type_text(" :slow")
         wait_for_marker(started)
         resume.touch()
@@ -135,7 +139,7 @@ def check(binary, directory):
         type_text(" :calc")
         await_text(result + " :slow 42")
         assert app.poll() is None
-    print("Verified multiline text, non-recursive expansion, a script, a disabled rule and cancellation on typing/focus.")
+    print("Verified multiline text, non-recursive expansion, Python and PHP scripts, a disabled rule and cancellation on typing/focus.")
 
 
 if __name__ == "__main__":

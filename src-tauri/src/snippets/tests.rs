@@ -117,6 +117,52 @@ fn saved_javascript_and_python_preserve_unicode_and_trailing_whitespace() {
 }
 
 #[test]
+fn saved_php_files_and_templates_preserve_stdout() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut entry = text(":php");
+    entry.kind = "php".into();
+    for (body, expected) in [
+        (
+            "<?php\ndeclare(strict_types=1); echo basename(__FILE__), ' 中文  ';",
+            "snippet.php 中文  ",
+        ),
+        ("Hello <?= '世界' ?>!", "Hello 世界!"),
+        ("<?PHP\techo '你好';", "你好"),
+    ] {
+        entry.body = body.into();
+        entry = save_to(folder.path(), entry).unwrap();
+        let result = render_from(folder.path(), &entry.id, Some(":php"), || true).unwrap();
+        assert_eq!(result, expected);
+    }
+}
+
+#[test]
+fn php_reports_missing_tags_syntax_errors_and_nonzero_exit() {
+    for body in [
+        "echo '源代码';",
+        "<?phpx echo '源代码';",
+        "<?php/*x*/ echo 1;",
+    ] {
+        let err = runner::run("php", body).unwrap_err();
+        assert!(err.contains("缺少开始标签"), "{err}");
+    }
+    let err = runner::run("php", "<?php echo ;").unwrap_err();
+    assert!(
+        err.contains("脚本执行失败") && err.contains("syntax error"),
+        "{err}"
+    );
+    let err = runner::run(
+        "php",
+        "<?php echo '忽略输出'; fwrite(STDERR, '失败说明'); exit(12);",
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("失败说明") && !err.contains("忽略输出"),
+        "{err}"
+    );
+}
+
+#[test]
 fn process_errors_timeout_non_utf8_and_output_limits_surface() {
     let short = Duration::from_millis(300);
     let timeout =

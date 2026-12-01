@@ -65,6 +65,10 @@ fn candidates(kind: &str) -> Result<(&'static str, &'static [Candidate]), String
             return Ok(("snippet.py", &[("python3", &[])]));
         }
         "javascript" => Ok(("snippet.cjs", &[("node", &[])])),
+        "php" => Ok((
+            "snippet.php",
+            &[("php", &["-d", "display_errors=stderr", "-f"])],
+        )),
         "shell" => {
             #[cfg(windows)]
             return Ok(("snippet.cmd", &[("cmd.exe", &["/D", "/Q", "/C"])]));
@@ -261,12 +265,29 @@ pub(super) fn run(kind: &str, body: &str) -> Result<String, String> {
     run_with_timeout(kind, body, TIMEOUT)
 }
 
+fn has_php_open_tag(body: &str) -> bool {
+    body.match_indices("<?").any(|(index, _)| {
+        let after = &body.as_bytes()[index + 2..];
+        after.starts_with(b"=")
+            || (after
+                .get(..3)
+                .is_some_and(|s| s.eq_ignore_ascii_case(b"php"))
+                && matches!(after.get(3), None | Some(b' ' | b'\t' | b'\r' | b'\n')))
+    })
+}
+
 pub(super) fn run_with_timeout(
     kind: &str,
     body: &str,
     timeout: Duration,
 ) -> Result<String, String> {
     let (file, interpreters) = candidates(kind)?;
+    // PHP treats a file without an opening tag as literal output.
+    if kind == "php" && !has_php_open_tag(body) {
+        return Err(
+            "PHP 脚本缺少开始标签，请使用 <?php 后接换行或空格，或使用 <?= 输出表达式。".into(),
+        );
+    }
     let mut builder = Builder::new();
     builder.prefix("devkit-snippet-");
     #[cfg(unix)]

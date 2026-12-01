@@ -4,6 +4,7 @@ import './style.css';
 const kinds = {
   text: ['纯文本', '按原样插入文本，保留换行和空格。'],
   python: ['Python', '需要 Python 3。用 print() 输出要插入的文本。'],
+  php: ['PHP', '使用本机 PHP CLI 的 php 命令运行完整文件。可用 <?php 开头，用 echo 输出文本。找不到 php 时，请安装 PHP CLI，将其目录加入 PATH 后重启 DevKit。', '<?php\necho PHP_VERSION;'],
   javascript: ['JavaScript', '需要 Node.js。脚本按 CommonJS 执行，可用 process.stdout.write() 输出。'],
   shell: ['Shell', 'macOS 和 Linux 使用 /bin/sh，Windows 使用 cmd.exe。请按当前系统编写脚本。'],
   powershell: ['PowerShell', '需要 pwsh，Windows 也支持 Windows PowerShell。用 Write-Output 输出文本。']
@@ -106,8 +107,8 @@ function mount(container, { icon, copy, notify }) {
   function showKind() {
     const script = kind.value !== 'text';
     find('[data-body-label]').textContent = script ? '脚本内容' : '文本内容';
-    body.placeholder = script ? '在此输入脚本' : '输入要展开的文本…';
-    const hint = kinds[kind.value][1];
+    const [, hint, example] = kinds[kind.value];
+    body.placeholder = example ?? (script ? '在此输入脚本' : '输入要展开的文本…');
     find('[data-kind-info]').textContent = script
       ? `${hint} 启用全局展开后，输入完整缩写将执行脚本，插入标准输出（stdout）。` : hint;
   }

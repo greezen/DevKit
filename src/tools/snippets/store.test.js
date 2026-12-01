@@ -35,3 +35,11 @@ test('browser preview stores scripts as data and refuses to run them', () => {
   assert.throws(() => store.save({ ...initial, body: '中'.repeat(90000) }), /256 KiB/);
   assert.equal(store.list()[0].kind, 'powershell');
 });
+
+test('preview preserves a complete PHP CLI file without running it', () => {
+  const store = library();
+  const snippet = { ...initial, kind: 'php', body: '<?php\necho "你好 PHP", PHP_EOL;\n' };
+  store.save(snippet);
+  assert.deepEqual(store.list(), [snippet]);
+  assert.throws(() => store.render(snippet.id), /桌面版/);
+});

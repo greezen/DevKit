@@ -47,6 +47,10 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Ensure PHP CLI is available for macOS snippet tests
+        if: runner.os == 'macOS'
+        run: command -v php >/dev/null || brew install php
+
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |
