@@ -4,12 +4,15 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+// FocusMode::RequireSuffix in macos.m. Other modes are passed back to their native owner unchanged.
+const REQUIRE_SUFFIX: u8 = 0;
+
 unsafe extern "C" {
     fn dk_mac_watch_start(
         ctx: *mut c_void,
         prompt: bool,
         tracking: extern "C" fn(*mut c_void) -> bool,
-        key: extern "C" fn(*mut c_void, i32, i32, usize, bool),
+        key: extern "C" fn(*mut c_void, i32, i32, usize, u8),
         release: extern "C" fn(*mut c_void),
         error: *mut i32,
     ) -> *mut c_void;
@@ -20,8 +23,10 @@ unsafe extern "C" {
         prefix: *const u8,
         size: usize,
         caret: *mut i64,
-        per_key_focus: bool,
+        focus_mode: u8,
         text_verified: *mut bool,
+        ctx: *mut c_void,
+        valid: extern "C" fn(*mut c_void) -> bool,
     ) -> bool;
     fn dk_ax_retain(focus: usize);
     fn dk_ax_release(focus: usize);
@@ -36,7 +41,7 @@ unsafe extern "C" {
         size: usize,
         ctx: *mut c_void,
         valid: extern "C" fn(*mut c_void) -> bool,
-        per_key_focus: bool,
+        focus_mode: u8,
     ) -> i32;
 }
 
@@ -52,7 +57,7 @@ pub(super) struct Target {
     pid: i32,
     focus: Arc<Focus>,
     verified: Arc<OnceLock<VerifiedCaret>>,
-    per_key_focus: bool,
+    focus_mode: u8,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -76,7 +81,7 @@ extern "C" fn tracking(ctx: *mut c_void) -> bool {
     unsafe { &*ctx.cast::<Arc<Engine>>() }.tracking()
 }
 
-extern "C" fn key(ctx: *mut c_void, event: i32, pid: i32, focus: usize, per_key_focus: bool) {
+extern "C" fn key(ctx: *mut c_void, event: i32, pid: i32, focus: usize, focus_mode: u8) {
     let engine = unsafe { &*ctx.cast::<Arc<Engine>>() };
     if focus == 0 {
         engine.interrupt();
@@ -96,7 +101,7 @@ extern "C" fn key(ctx: *mut c_void, event: i32, pid: i32, focus: usize, per_key_
             pid,
             focus: Arc::new(Focus(focus)),
             verified: Arc::default(),
-            per_key_focus,
+            focus_mode,
         },
         key,
     );
@@ -139,7 +144,12 @@ fn error_for(code: i32) -> String {
     }
 }
 
-pub(super) fn is_current(target: &Target, trigger: &str) -> bool {
+// Native calls this only while the synchronous Rust call owns the borrowed predicate.
+extern "C" fn check_revision(ctx: *mut c_void) -> bool {
+    unsafe { (&*ctx.cast::<&dyn Fn() -> bool>())() }
+}
+
+pub(super) fn is_current(target: &Target, trigger: &str, valid: &dyn Fn() -> bool) -> bool {
     let mut caret = -1;
     let mut text_verified = false;
     let same = unsafe {
@@ -149,8 +159,10 @@ pub(super) fn is_current(target: &Target, trigger: &str) -> bool {
             trigger.as_ptr(),
             trigger.len(),
             &mut caret,
-            target.per_key_focus,
+            target.focus_mode,
             &mut text_verified,
+            (&valid as *const &dyn Fn() -> bool).cast_mut().cast(),
+            check_revision,
         )
     };
     let observed = VerifiedCaret {
@@ -167,9 +179,6 @@ pub(super) fn replace(
     text: &str,
     valid: &dyn Fn() -> bool,
 ) -> Result<(), String> {
-    extern "C" fn check(ctx: *mut c_void) -> bool {
-        unsafe { (&*ctx.cast::<&dyn Fn() -> bool>())() }
-    }
     let verified = target.verified.get().ok_or("缺少原始光标位置")?;
     let result = unsafe {
         dk_mac_replace(
@@ -181,8 +190,12 @@ pub(super) fn replace(
             text.as_ptr(),
             text.len(),
             (&valid as *const &dyn Fn() -> bool).cast_mut().cast(),
-            check,
-            target.per_key_focus && !verified.text_verified,
+            check_revision,
+            if verified.text_verified {
+                REQUIRE_SUFFIX
+            } else {
+                target.focus_mode
+            },
         )
     };
     match result {

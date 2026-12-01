@@ -127,10 +127,15 @@ impl Engine {
         let checked = tauri::async_runtime::spawn_blocking(move || {
             // The observing hook returns before the original application's final key event.
             std::thread::sleep(Duration::from_millis(35));
-            (engine.valid(job.revision)
-                && platform::is_current(&job.target, &job.rule.trigger)
-                && engine.valid(job.revision))
-            .then_some(job)
+            let valid = || engine.valid(job.revision);
+            if !valid() {
+                return None;
+            }
+            #[cfg(target_os = "macos")]
+            let current = platform::is_current(&job.target, &job.rule.trigger, &valid);
+            #[cfg(not(target_os = "macos"))]
+            let current = platform::is_current(&job.target, &job.rule.trigger);
+            (current && valid()).then_some(job)
         })
         .await;
         let Ok(Some(job)) = checked else {

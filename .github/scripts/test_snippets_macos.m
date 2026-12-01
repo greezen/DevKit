@@ -24,12 +24,24 @@ static bool readableRange = true;
 static CFStringRef currentFocus;
 static NSMutableString *editor;
 static NSNotificationCenter *notifications;
+static CFIndex selectedLength;
+static bool emptyAccessibilityHost, missingCharacterCount;
+static NSNumber *characterCountOverride;
+static NSString *editorBundle;
+static CFStringRef editorRole = CFSTR("AXTextArea");
+static NSString *requestedAttribute;
+static bool permitNativeEdit;
+static unsigned postedDeletes, postedChunks, directWrites;
+static CFRange writtenSelection;
+static unsigned rangeReads;
+static void (^onRangeRead)(unsigned);
 
 @interface PrivateWorkspace : NSObject
 @end
 @implementation PrivateWorkspace
 - (NSRunningApplication *)frontmostApplication { return (NSRunningApplication *)self; }
 - (pid_t)processIdentifier { return editorPid; }
+- (NSString *)bundleIdentifier { return editorBundle; }
 - (NSNotificationCenter *)notificationCenter { return notifications; }
 @end
 
@@ -41,9 +53,16 @@ static AXUIElementRef privateApp(pid_t pid) {
 static AXError privateAttribute(AXUIElementRef element, CFStringRef attribute, CFTypeRef *out) {
     assert(element != NULL);
     if (CFEqual(attribute, kAXFocusedUIElementAttribute)) *out = CFRetain(currentFocus);
+    else if (CFEqual(attribute, kAXRoleAttribute)) *out = CFRetain(editorRole);
+    else if (CFEqual(attribute, kAXNumberOfCharactersAttribute)) {
+        if (missingCharacterCount) return kAXErrorAttributeUnsupported;
+        *out = CFBridgingRetain(characterCountOverride ?: @(emptyAccessibilityHost ? 0 : editor.length));
+    }
     else if (CFEqual(attribute, kAXSelectedTextRangeAttribute)) {
+        ++rangeReads;
+        if (onRangeRead) onRangeRead(rangeReads);
         if (!readableRange) return kAXErrorAttributeUnsupported;
-        CFRange caret = CFRangeMake(editor.length, 0);
+        CFRange caret = CFRangeMake(emptyAccessibilityHost ? 0 : (CFIndex)editor.length - selectedLength, selectedLength);
         *out = AXValueCreate(kAXValueCFRangeType, &caret);
     } else { assert(CFEqual(attribute, kAXSubroleAttribute)); *out = NULL; }
     return kAXErrorSuccess;
@@ -59,6 +78,46 @@ static AXError privateTimeout(AXUIElementRef element, float timeout) {
     (void)element; (void)timeout;
     return kAXErrorSuccess;
 }
+static AXError privateSettable(AXUIElementRef element, CFStringRef attribute, Boolean *settable) {
+    assert(CFEqual(element, editorFocus) && permitNativeEdit);
+    assert(CFEqual(attribute, kAXSelectedTextRangeAttribute) || CFEqual(attribute, kAXSelectedTextAttribute));
+    *settable = true;
+    return kAXErrorSuccess;
+}
+static AXError privateSet(AXUIElementRef element, CFStringRef attribute, CFTypeRef value) {
+    if (CFEqual(element, CFSTR("fixture application"))) {
+        assert(value == kCFBooleanTrue);
+        requestedAttribute = [(__bridge NSString *)attribute copy];
+        return kAXErrorSuccess;
+    }
+    assert(CFEqual(element, editorFocus) && permitNativeEdit);
+    if (CFEqual(attribute, kAXSelectedTextRangeAttribute))
+        assert(AXValueGetValue(value, kAXValueCFRangeType, &writtenSelection));
+    else {
+        assert(CFEqual(attribute, kAXSelectedTextAttribute));
+        ++directWrites;
+        // A Chromium editor acknowledges the write without updating its document model.
+        if (!editorBundle)
+            [editor replaceCharactersInRange:NSMakeRange(writtenSelection.location, writtenSelection.length)
+                                  withString:(__bridge NSString *)value];
+    }
+    return kAXErrorSuccess;
+}
+static void privatePost(pid_t pid, CGEventRef event) {
+    assert(permitNativeEdit && pid == editorPid);
+    if (CGEventGetType(event) != kCGEventKeyDown) return;
+    if (CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode) == kVK_Delete) {
+        assert(editor.length > 0);
+        [editor deleteCharactersInRange:NSMakeRange(editor.length - 1, 1)];
+        ++postedDeletes;
+    } else {
+        UniChar chars[20];
+        UniCharCount size = 0;
+        CGEventKeyboardGetUnicodeString(event, 20, &size, chars);
+        [editor appendString:[NSString stringWithCharacters:chars length:size]];
+        ++postedChunks;
+    }
+}
 #define CGPreflightListenEventAccess() true
 #define CGRequestListenEventAccess() true
 #define CGPreflightPostEventAccess() true
@@ -70,6 +129,9 @@ static AXError privateTimeout(AXUIElementRef element, float timeout) {
 #define AXUIElementCopyParameterizedAttributeValue privateText
 #define AXUIElementGetTypeID() CFStringGetTypeID()
 #define AXUIElementSetMessagingTimeout privateTimeout
+#define AXUIElementIsAttributeSettable privateSettable
+#define AXUIElementSetAttributeValue privateSet
+#define CGEventPostToPid privatePost
 #import "../../src-tauri/src/expansion/macos.m"
 
 static void replaceClassMethod(Class cls, SEL selector, id block) {
@@ -164,21 +226,24 @@ extern void fixture_drop(void *);
 typedef struct {
     void *matcher;
     unsigned calls, hits, releases;
+    FocusMode lastMode;
+    bool deferEdit;
 } Session;
 
 static bool tracking(void *ctx) {
     requireMain("monitor tracking");
     return fixture_tracking(((Session *)ctx)->matcher);
 }
-static void input(void *ctx, int keycode, pid_t pid, AXUIElementRef focus, bool perKeyFocus) {
+static void input(void *ctx, int keycode, pid_t pid, AXUIElementRef focus, FocusMode mode) {
     requireMain("monitor key callback");
     Session *session = ctx;
     assert(!session->releases);
     ++session->calls;
-    if (focus) assert(pid == editorPid && CFEqual(focus, currentFocus) && perKeyFocus == !readableRange);
+    if (focus) assert(pid == editorPid && CFEqual(focus, currentFocus));
+    session->lastMode = mode;
     if (fixture_key(session->matcher, pid, keycode)) {
         assert([editor hasSuffix:@":ttt"]);
-        [editor replaceCharactersInRange:NSMakeRange(editor.length - 4, 4) withString:@"1111"];
+        if (!session->deferEdit) [editor replaceCharactersInRange:NSMakeRange(editor.length - 4, 4) withString:@"1111"];
         ++session->hits;
     }
 }
@@ -209,6 +274,158 @@ static void inBackground(void (^operation)(void)) {
     while (!thread.finished) {
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.005]];
     }
+}
+
+static bool fixtureValid(void *ctx) { return *(bool *)ctx; }
+
+static bool currentSample(FocusMode mode, bool *revision, int64_t *caret, bool *verified) {
+    rangeReads = 0;
+    return dk_mac_current(editorPid, (AXUIElementRef)editorFocus, (const uint8_t *)":ttt", 4,
+                          caret, mode, verified, revision, fixtureValid);
+}
+
+static void testDelayedAccessibilityText(void) {
+    bool revision = true, verified = false;
+    int64_t caret = -1;
+    readableRange = true;
+    editor = [NSMutableString stringWithString:@":ttt"];
+    assert(currentSample(RequireSuffix, &revision, &caret, &verified) && verified && caret == 4 && rangeReads == 1);
+
+    for (NSString *stale in @[@":tt", @"preceding:tt"]) {
+        [editor setString:stale];
+        onRangeRead = ^(unsigned count) { if (count == 3) [editor appendString:@"t"]; };
+        assert(currentSample(RequireSuffix, &revision, &caret, &verified));
+        assert(verified && caret == (int64_t)editor.length && rangeReads == 3);
+    }
+    onRangeRead = nil;
+    [editor setString:@":xxx"];
+    assert(!currentSample(TrackWithoutRange, &revision, &caret, &verified) && !verified && rangeReads > 1);
+    selectedLength = 1;
+    assert(!currentSample(TrackWithoutRange, &revision, &caret, &verified) && rangeReads == 1);
+    selectedLength = 0;
+
+    onRangeRead = ^(unsigned count) { if (count == 1) currentFocus = CFSTR("different field"); };
+    assert(!currentSample(TrackWithoutRange, &revision, &caret, &verified) && rangeReads == 1);
+    currentFocus = editorFocus;
+    __block bool cancelled = true;
+    onRangeRead = ^(unsigned count) { if (count == 1) cancelled = false; };
+    assert(!currentSample(TrackWithoutRange, &cancelled, &caret, &verified) && rangeReads == 1);
+    onRangeRead = ^(unsigned count) { if (count == 2) readableRange = false; };
+    assert(!currentSample(TrackWithoutRange, &revision, &caret, &verified) && rangeReads == 2);
+    onRangeRead = nil;
+    assert(currentSample(TrackWithoutRange, &revision, &caret, &verified) && !verified && rangeReads == 1);
+
+    // A slow script cannot drop a previously verified text suffix when it finally replaces it.
+    readableRange = true;
+    [editor setString:@":ttt"];
+    assert(currentSample(TrackWithoutRange, &revision, &caret, &verified) && verified);
+    readableRange = false;
+    assert(dk_mac_replace(editorPid, (AXUIElementRef)editorFocus, caret, (const uint8_t *)":ttt", 4,
+                          (const uint8_t *)"1111", 4, &revision, fixtureValid, verified ? RequireSuffix : TrackWithoutRange) == 1);
+}
+
+static void typeInPrivateEditor(NSEvent *event) {
+    [editor appendString:event.characters];
+    handler(event);
+}
+
+static void testEmptyEditorProxy(void) {
+    bool revision = true, verified = true;
+    int64_t caret = -1;
+    editorRole = kAXTextAreaRole;
+    editorBundle = @"com.microsoft.VSCode";
+    emptyAccessibilityHost = readableRange = permitNativeEdit = true;
+    editor = [NSMutableString string];
+    Session session = {.deferEdit = true};
+    void *watch = start(&session);
+    NSEvent *colon = key(kVK_ANSI_Semicolon, kCGEventFlagMaskShift, @":", false);
+    NSEvent *t = key(kVK_ANSI_T, 0, @"t", false);
+    postedDeletes = postedChunks = directWrites = 0;
+    for (NSEvent *event in @[colon, t, t, t]) {
+        typeInPrivateEditor(event);
+        assert(session.lastMode == TrackEmptyEditor);
+    }
+    assert(session.hits == 1 && currentSample(session.lastMode, &revision, &caret, &verified));
+    assert(!verified && caret == 0);
+    assert(dk_mac_replace(editorPid, (AXUIElementRef)editorFocus, caret, (const uint8_t *)":ttt", 4,
+                          (const uint8_t *)"1111", 4, &revision, fixtureValid, session.lastMode) == 0);
+    assert([editor isEqualToString:@"1111"] && postedDeletes == 4 && directWrites == 0);
+
+    [editor setString:@""];
+    typeInPrivateEditor(colon);
+    emptyAccessibilityHost = false;
+    typeInPrivateEditor(t);
+    assert(session.lastMode == RequireSuffix);
+    emptyAccessibilityHost = true;
+    typeInPrivateEditor(t); typeInPrivateEditor(t);
+    assert(session.hits == 2 && session.lastMode == RequireSuffix);
+    assert(!currentSample(session.lastMode, &revision, &caret, &verified));
+    assert(!currentSample(TrackWithoutRange, &revision, &caret, &verified));
+
+    typeInPrivateEditor(colon);
+    currentFocus = CFSTR("another input");
+    typeInPrivateEditor(t);
+    assert(!tracking(&session));
+    currentFocus = editorFocus;
+    missingCharacterCount = true;
+    typeInPrivateEditor(colon);
+    assert(session.lastMode == RequireSuffix);
+    missingCharacterCount = false;
+    characterCountOverride = @1;
+    typeInPrivateEditor(colon);
+    assert(session.lastMode == RequireSuffix);
+    characterCountOverride = nil;
+    selectedLength = 1;
+    assert(!currentSample(TrackEmptyEditor, &revision, &caret, &verified) && rangeReads == 1);
+    selectedLength = 0;
+    editorRole = kAXGroupRole;
+    typeInPrivateEditor(colon);
+    assert(!tracking(&session));
+    editorRole = kAXTextAreaRole;
+    editorBundle = nil;
+    typeInPrivateEditor(colon);
+    assert(session.lastMode == RequireSuffix);
+    dk_mac_watch_stop(watch);
+    emptyAccessibilityHost = permitNativeEdit = false;
+}
+
+static void testEditorInput(void) {
+    bool revision = true;
+    readableRange = true;
+    permitNativeEdit = true;
+    NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+    for (NSString *bundle in @[@"com.microsoft.VSCode", @"com.openai.codex"]) {
+        editorBundle = bundle;
+        requestedAttribute = nil;
+        editorRole = kAXGroupRole;
+        prepareEditorAccessibility(front);
+        NSString *attribute = [bundle isEqualToString:@"com.microsoft.VSCode"] ?
+                              @"AXManualAccessibility" : @"AXEnhancedUserInterface";
+        assert([requestedAttribute isEqualToString:attribute]);
+        pid_t pid = 0;
+        assert(!copyTarget(&pid, 0.04));
+        editorRole = kAXTextAreaRole;
+        requestedAttribute = nil;
+        prepareEditorAccessibility(front);
+        assert(!requestedAttribute);
+        for (NSString *text in @[@"1111", @"第一行\n🙂第二行", @"1234567890123456789🙂结尾", @""]) {
+            editor = [NSMutableString stringWithString:@"before :ttt"];
+            postedDeletes = postedChunks = directWrites = 0;
+            NSData *bytes = [text dataUsingEncoding:NSUTF8StringEncoding];
+            assert(dk_mac_replace(editorPid, (AXUIElementRef)editorFocus, 11,
+                                  (const uint8_t *)":ttt", 4, bytes.bytes, bytes.length,
+                                  &revision, fixtureValid, RequireSuffix) == 0);
+            assert([editor isEqualToString:[@"before " stringByAppendingString:text]]);
+            assert(postedDeletes == 4 && postedChunks == (text.length + 19) / 20 && directWrites == 0);
+        }
+    }
+    editorBundle = nil;
+    [editor setString:@":ttt"];
+    postedDeletes = directWrites = 0;
+    assert(dk_mac_replace(editorPid, (AXUIElementRef)editorFocus, 4, (const uint8_t *)":ttt", 4,
+                          (const uint8_t *)"1111", 4, &revision, fixtureValid, RequireSuffix) == 0);
+    assert([editor isEqualToString:@"1111"] && directWrites == 1 && postedDeletes == 0);
+    permitNativeEdit = false;
 }
 
 int main(void) {
@@ -281,7 +498,10 @@ int main(void) {
             [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.005]];
         }
         assert(removals == 2 && !handler && first.releases == 1 && second.releases == 1);
-        puts("Private macOS monitor passed main-thread delivery, restart, modifiers, and :ttt -> 1111.");
+        testDelayedAccessibilityText();
+        testEditorInput();
+        testEmptyEditorProxy();
+        puts("Private macOS monitor passed main-thread delivery, restart, modifiers, and text synchronization.");
     }
     return 0;
 }

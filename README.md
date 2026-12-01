@@ -80,6 +80,8 @@ echo PHP_VERSION;
 
 macOS 测试包使用临时签名。安装新版后，如果 DevKit 仍提示缺少权限，而系统开关已打开，请从提示对应的权限列表移除旧 DevKit，点「+」重新选择 `/Applications/DevKit.app`，再完全退出并重新打开 DevKit。已保存的短语可继续使用。
 
+在 macOS 的 VS Code 代码编辑区和 Codex 桌面输入框中，DevKit 通过编辑器的键盘输入路径替换缩写，保留系统剪贴板。编辑器首次提供辅助功能信息可能需要几秒。若已配置 `:ttt`，可在空白编辑区逐字输入，最后一个 `t` 就会触发展开，无需按回车。
+
 桌面短语库保存为应用配置目录中的 UTF-8 明文 JSON 文件 `snippets.json`，包含名称、缩写、正文或脚本及启用状态。可备份这个文件。macOS 的目录为 `~/Library/Application Support/app.devkit.toolbox/`，Windows 为 `%APPDATA%\app.devkit.toolbox\`，Linux 为 `$XDG_CONFIG_HOME/app.devkit.toolbox/`（默认 `~/.config/app.devkit.toolbox/`）。浏览器预览将短语存入当前站点的本地存储，和桌面短语库独立。
 
 ## 模块扩展

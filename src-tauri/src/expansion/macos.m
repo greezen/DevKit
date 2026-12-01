@@ -4,7 +4,9 @@
 #import <stdatomic.h>
 #import <unistd.h>
 
-typedef void (*KeyCallback)(void *, int, pid_t, AXUIElementRef, bool);
+// The two fallback modes both require uninterrupted verification of the AX element from ':' onward.
+typedef enum : uint8_t { RequireSuffix, TrackWithoutRange, TrackEmptyEditor } FocusMode;
+typedef void (*KeyCallback)(void *, int, pid_t, AXUIElementRef, FocusMode);
 
 // Blocks capture the observer weakly. A callback already in flight holds its own strong reference,
 // which keeps the Rust context alive even if another thread concurrently stops the service.
@@ -17,7 +19,7 @@ typedef void (*KeyCallback)(void *, int, pid_t, AXUIElementRef, bool);
     atomic_bool active;
     AXUIElementRef focus;
     pid_t pid;
-    bool perKeyFocus;
+    FocusMode focusMode;
 }
 @property(nonatomic, strong) id globalMonitor;
 @property(nonatomic, strong) id activationObserver;
@@ -54,6 +56,47 @@ static AXUIElementRef copyFocused(pid_t pid, float timeout) {
     return NULL;
 }
 
+static CFStringRef editorAccessibilityAttribute(NSString *bundle) {
+    if ([bundle isEqualToString:@"com.microsoft.VSCode"]) return CFSTR("AXManualAccessibility");
+    if ([bundle isEqualToString:@"com.openai.codex"]) return CFSTR("AXEnhancedUserInterface");
+    return NULL;
+}
+
+static bool usesEditorKeyInput(pid_t pid) {
+    NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+    return front.processIdentifier == pid && editorAccessibilityAttribute(front.bundleIdentifier) != NULL;
+}
+
+static bool isEditorTextControl(AXUIElementRef target) {
+    CFTypeRef role = NULL;
+    AXError error = AXUIElementCopyAttributeValue(target, kAXRoleAttribute, &role);
+    bool editable = error == kAXErrorSuccess && role &&
+                    (CFEqual(role, kAXTextAreaRole) || CFEqual(role, kAXTextFieldRole));
+    if (role) CFRelease(role);
+    return editable;
+}
+
+// A renderer can initially expose only the application shell. Ask the foreground editor
+// for its accessibility tree before the user types, using its process-local AX attribute.
+static void prepareEditorAccessibility(NSRunningApplication *front) {
+    CFStringRef attribute = editorAccessibilityAttribute(front.bundleIdentifier);
+    if (!attribute) return;
+    pid_t pid = front.processIdentifier;
+    AXUIElementRef focus = copyFocused(pid, 0.04);
+    if (focus) {
+        AXUIElementSetMessagingTimeout(focus, 0.04);
+        bool ready = isEditorTextControl(focus);
+        CFRelease(focus);
+        if (ready) return;
+    }
+    AXUIElementRef app = AXUIElementCreateApplication(pid);
+    if (app) {
+        AXUIElementSetMessagingTimeout(app, 0.04);
+        AXUIElementSetAttributeValue(app, attribute, kCFBooleanTrue);
+        CFRelease(app);
+    }
+}
+
 static AXUIElementRef copyTarget(pid_t *pid, float timeout) {
     NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
     if (!front || front.processIdentifier == getpid() || IsSecureEventInputEnabled()) return NULL;
@@ -67,16 +110,21 @@ static AXUIElementRef copyTarget(pid_t *pid, float timeout) {
                        queried != kAXErrorNoValue && queried != kAXErrorNotImplemented;
     bool secure = subrole && CFEqual(subrole, kAXSecureTextFieldSubrole);
     if (subrole) CFRelease(subrole);
-    if (unavailable || secure) { CFRelease(target); return NULL; }
+    if (unavailable || secure || (editorAccessibilityAttribute(front.bundleIdentifier) && !isEditorTextControl(target))) {
+        CFRelease(target);
+        return NULL;
+    }
     return target;
 }
 
-static int checkRange(AXUIElementRef focus, NSString *trigger, CFRange *selection);
+typedef enum { RangeRejected, RangeUnavailable, RangeEmptyEditor, RangeNotSynced, RangeMatches } RangeResult;
+static RangeResult checkRange(AXUIElementRef focus, NSString *trigger, CFRange *selection, bool probeEmptyEditor);
 
 static void clearFocus(DKExpansionObserver *observer) {
     if (observer->focus) CFRelease(observer->focus);
     observer->focus = NULL;
     observer->pid = 0;
+    observer->focusMode = RequireSuffix;
 }
 
 static void observeKey(NSEvent *event, DKExpansionObserver *observer) {
@@ -94,18 +142,30 @@ static void observeKey(NSEvent *event, DKExpansionObserver *observer) {
         // Only probe an empty range. When the editor exposes text, verify the entire trigger
         // on the worker. Otherwise keep the existing fallback by checking focus on each key.
         CFRange caret = {-1, 0};
-        observer->perKeyFocus = observer->focus && checkRange(observer->focus, @"", &caret) == 0;
+        if (observer->focus) {
+            RangeResult checked = checkRange(observer->focus, @"", &caret, usesEditorKeyInput(observer->pid));
+            if (checked == RangeUnavailable) observer->focusMode = TrackWithoutRange;
+            if (checked == RangeEmptyEditor) observer->focusMode = TrackEmptyEditor;
+        }
     } else if (candidate == -1 || (observer->focus &&
                NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != observer->pid)) {
         clearFocus(observer);
-    } else if (observer->focus && observer->perKeyFocus) {
+    } else if (observer->focus && observer->focusMode != RequireSuffix) {
         AXUIElementRef current = copyFocused(observer->pid, 0.04);
-        if (!current || !CFEqual(current, observer->focus)) clearFocus(observer);
+        if (!current || !CFEqual(current, observer->focus)) {
+            clearFocus(observer);
+        } else if (observer->focusMode == TrackEmptyEditor) {
+            CFRange caret = {-1, 0};
+            RangeResult checked = isEditorTextControl(observer->focus) && usesEditorKeyInput(observer->pid)
+                                    ? checkRange(observer->focus, @"", &caret, true) : RangeRejected;
+            if (checked == RangeRejected) clearFocus(observer);
+            else if (checked != RangeEmptyEditor) observer->focusMode = RequireSuffix;
+        }
         if (current) CFRelease(current);
     }
     if (atomic_load(&observer->active)) {
         observer->key(observer->context, observer->focus ? candidate : -1, observer->pid,
-                      observer->focus, observer->perKeyFocus);
+                      observer->focus, observer->focusMode);
         if (observer->focus && !observer->tracking(observer->context)) clearFocus(observer);
     }
 }
@@ -140,14 +200,15 @@ void *dk_mac_watch_start(void *context, bool prompt, bool (*tracking)(void *), K
         observer.activationObserver = [NSWorkspace.sharedWorkspace.notificationCenter
             addObserverForName:NSWorkspaceDidActivateApplicationNotification object:nil
             queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-                (void)note;
                 DKExpansionObserver *live = weakObserver;
                 if (live && atomic_load(&live->active)) {
                     clearFocus(live);
-                    live->key(live->context, -1, 0, NULL, false);
+                    live->key(live->context, -1, 0, NULL, RequireSuffix);
+                    prepareEditorAccessibility(note.userInfo[NSWorkspaceApplicationKey]);
                 }
             }];
         atomic_store(&observer->active, true);
+        prepareEditorAccessibility(NSWorkspace.sharedWorkspace.frontmostApplication);
         *error = 0;
         return (__bridge_retained void *)observer;
     }
@@ -172,15 +233,27 @@ void dk_ax_release(AXUIElementRef ref) { CFRelease(ref); }
 bool dk_ax_equal(AXUIElementRef a, AXUIElementRef b) { return CFEqual(a, b); }
 
 // Check only the configured trigger immediately before the caret where the app exposes range APIs.
-static int checkRange(AXUIElementRef focus, NSString *trigger, CFRange *selection) {
+static RangeResult checkRange(AXUIElementRef focus, NSString *trigger, CFRange *selection, bool probeEmptyEditor) {
     CFTypeRef value = NULL;
     AXError query = AXUIElementCopyAttributeValue(focus, kAXSelectedTextRangeAttribute, &value);
-    if (query != kAXErrorSuccess) return (query == kAXErrorAttributeUnsupported || query == kAXErrorNoValue || query == kAXErrorNotImplemented) ? 0 : -1;
+    if (query != kAXErrorSuccess) return (query == kAXErrorAttributeUnsupported || query == kAXErrorNoValue || query == kAXErrorNotImplemented) ? RangeUnavailable : RangeRejected;
     bool hasRange = value && CFGetTypeID(value) == AXValueGetTypeID() &&
                     AXValueGetValue((AXValueRef)value, kAXValueCFRangeType, selection);
     if (value) CFRelease(value);
-    if (!hasRange) return 0;
-    if (selection->length || selection->location < (CFIndex)trigger.length) return -1;
+    if (!hasRange) return RangeUnavailable;
+    if (selection->length || selection->location < 0) return RangeRejected;
+    // copyTarget has already checked this known editor's text role and excluded secure fields.
+    // A virtual text control can keep a zero caret and character count while its model changes.
+    if (probeEmptyEditor && selection->location == 0) {
+        CFTypeRef count = NULL;
+        AXError error = AXUIElementCopyAttributeValue(focus, kAXNumberOfCharactersAttribute, &count);
+        int64_t length = -1;
+        bool empty = error == kAXErrorSuccess && count && CFGetTypeID(count) == CFNumberGetTypeID() &&
+                     CFNumberGetValue((CFNumberRef)count, kCFNumberSInt64Type, &length) && length == 0;
+        if (count) CFRelease(count);
+        if (empty) return RangeEmptyEditor;
+    }
+    if (selection->location < (CFIndex)trigger.length) return RangeNotSynced;
     CFRange before = CFRangeMake(selection->location - trigger.length, trigger.length);
     AXValueRef range = AXValueCreate(kAXValueCFRangeType, &before);
     CFTypeRef typed = NULL;
@@ -188,29 +261,53 @@ static int checkRange(AXUIElementRef focus, NSString *trigger, CFRange *selectio
     CFRelease(range);
     if (error != kAXErrorSuccess || !typed) {
         if (typed) CFRelease(typed);
-        return (error == kAXErrorParameterizedAttributeUnsupported || error == kAXErrorNoValue || error == kAXErrorNotImplemented) ? 0 : -1;
+        return (error == kAXErrorParameterizedAttributeUnsupported || error == kAXErrorNoValue || error == kAXErrorNotImplemented) ? RangeUnavailable : RangeRejected;
     }
     bool matches = CFEqual(typed, (__bridge CFStringRef)trigger);
     CFRelease(typed);
-    return matches ? 1 : -1;
+    return matches ? RangeMatches : RangeNotSynced;
+}
+
+static bool acceptsRange(RangeResult result, FocusMode mode) {
+    return result == RangeMatches || (result == RangeUnavailable && mode == TrackWithoutRange) ||
+           (result == RangeEmptyEditor && mode == TrackEmptyEditor);
 }
 
 bool dk_mac_current(pid_t pid, AXUIElementRef expected, const uint8_t *prefix, size_t size,
-                    int64_t *caret, bool perKeyFocus, bool *textVerified) {
+                    int64_t *caret, FocusMode mode, bool *textVerified, void *ctx, bool (*valid)(void *)) {
     @autoreleasepool {
-        pid_t current = 0;
-        AXUIElementRef focus = copyTarget(&current, 0.12);
-        bool same = focus && current == pid && CFEqual(focus, expected);
-        if (same) {
+        // The first probe follows the engine's 35 ms delay. Give a stale accessible text range
+        // up to another 145 ms to catch up. Stop as soon as the target or revision changes.
+        NSProcessInfo *clock = NSProcessInfo.processInfo;
+        NSTimeInterval deadline = clock.systemUptime + 0.145;
+        NSString *trigger = [[NSString alloc] initWithBytes:prefix length:size encoding:NSUTF8StringEncoding];
+        bool knownEditor = usesEditorKeyInput(pid);
+        *textVerified = false;
+        while (valid(ctx)) {
+            NSTimeInterval remaining = deadline - clock.systemUptime;
+            if (remaining <= 0) return false;
+            pid_t current = 0;
+            // Budget for focus, subrole, selection, text and (for a known editor) role and count.
+            AXUIElementRef focus = copyTarget(&current, (float)(remaining / (knownEditor ? 6 : 4)));
+            if (!focus) return false;
             CFRange range = {-1, 0};
-            NSString *trigger = [[NSString alloc] initWithBytes:prefix length:size encoding:NSUTF8StringEncoding];
-            int checked = checkRange(focus, trigger, &range);
-            *textVerified = checked == 1;
-            same = checked == 1 || (checked == 0 && perKeyFocus);
-            *caret = range.location;
+            RangeResult checked = RangeRejected;
+            if (current == pid && CFEqual(focus, expected) && valid(ctx))
+                checked = checkRange(focus, trigger, &range, mode == TrackEmptyEditor && knownEditor);
+            CFRelease(focus);
+            if (!valid(ctx) || clock.systemUptime >= deadline) return false;
+            if (acceptsRange(checked, mode)) {
+                *caret = range.location;
+                *textVerified = checked == RangeMatches;
+                return true;
+            }
+            if (checked != RangeNotSynced) return false;
+            // Once this control returned a readable range, only an exact match may authorize it.
+            mode = RequireSuffix;
+            if (deadline - clock.systemUptime <= 0.020) return false;
+            [NSThread sleepForTimeInterval:0.020];
         }
-        if (focus) CFRelease(focus);
-        return same;
+        return false;
     }
 }
 
@@ -230,7 +327,7 @@ static bool postKey(pid_t pid, CGEventSourceRef source, CGKeyCode code, const Un
 }
 
 int dk_mac_replace(pid_t pid, AXUIElementRef expected, int64_t originalCaret, const uint8_t *prefix, size_t prefixSize,
-                   const uint8_t *bytes, size_t size, void *ctx, bool (*valid)(void *), bool perKeyFocus) {
+                   const uint8_t *bytes, size_t size, void *ctx, bool (*valid)(void *), FocusMode mode) {
     @autoreleasepool {
         pid_t currentPid = 0;
         AXUIElementRef focus = copyTarget(&currentPid, 0.12);
@@ -240,11 +337,14 @@ int dk_mac_replace(pid_t pid, AXUIElementRef expected, int64_t originalCaret, co
         NSString *trigger = [[NSString alloc] initWithBytes:prefix length:prefixSize encoding:NSUTF8StringEncoding];
         NSString *text = [[NSString alloc] initWithBytes:bytes length:size encoding:NSUTF8StringEncoding];
         CFRange selection = {-1, 0};
-        int checked = checkRange(focus, trigger, &selection);
-        if (checked < 0 || (checked == 0 && !perKeyFocus) || selection.location != originalCaret || !valid(ctx)) { CFRelease(focus); return 1; }
-        // Standard accessible text controls can perform the replacement without posting keystrokes.
+        bool editorKeyInput = usesEditorKeyInput(pid);
+        RangeResult checked = checkRange(focus, trigger, &selection, mode == TrackEmptyEditor && editorKeyInput);
+        if (!acceptsRange(checked, mode) || selection.location != originalCaret || !valid(ctx) ||
+            NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != pid) { CFRelease(focus); return 1; }
+        // Chromium editor controls may acknowledge both AX writes without updating their
+        // document model. Use their normal key input path after confirming the trigger.
         Boolean rangeSettable = false, textSettable = false;
-        if (checked == 1 &&
+        if (checked == RangeMatches && !editorKeyInput &&
             AXUIElementIsAttributeSettable(focus, kAXSelectedTextRangeAttribute, &rangeSettable) == kAXErrorSuccess && rangeSettable &&
             AXUIElementIsAttributeSettable(focus, kAXSelectedTextAttribute, &textSettable) == kAXErrorSuccess && textSettable) {
             CFRange range = CFRangeMake(selection.location - trigger.length, trigger.length);
