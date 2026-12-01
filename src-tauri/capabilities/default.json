@@ -12,6 +12,12 @@
     "allow-copy-png",
     "allow-list-monitors",
     "allow-capture-screen",
-    "allow-pin-png"
+    "allow-pin-png",
+    "allow-list-snippets",
+    "allow-save-snippet",
+    "allow-delete-snippet",
+    "allow-render-snippet",
+    "allow-expansion-status",
+    "allow-set-expansion-enabled"
   ]
 }

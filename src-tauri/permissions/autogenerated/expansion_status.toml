@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-expansion-status"
+description = "Enables the expansion_status command without any pre-configured scope."
+commands.allow = ["expansion_status"]
+
+[[permission]]
+identifier = "deny-expansion-status"
+description = "Denies the expansion_status command without any pre-configured scope."
+commands.deny = ["expansion_status"]

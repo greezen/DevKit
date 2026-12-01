@@ -156,7 +156,19 @@ function collection(page) {
       toggle.type = 'checkbox';
       toggle.checked = !disabled.has(tool.id);
       toggle.setAttribute('aria-label', `启用${tool.title}`);
-      toggle.onchange = () => {
+      toggle.onchange = async () => {
+        if (!toggle.checked && tool.deactivate) {
+          toggle.disabled = true;
+          try {
+            await tool.deactivate();
+          } catch (error) {
+            toggle.checked = true;
+            notify(error?.message || String(error));
+            return;
+          } finally {
+            toggle.disabled = false;
+          }
+        }
         if (toggle.checked) disabled.delete(tool.id);
         else {
           disabled.add(tool.id);

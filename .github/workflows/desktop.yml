@@ -53,13 +53,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
-            librsvg2-dev libssl-dev patchelf xdg-utils libwayland-dev
+            librsvg2-dev libssl-dev patchelf xdg-utils libwayland-dev \
+            xvfb xauth xdotool dbus-x11 python3-gi gir1.2-gtk-3.0
 
       - run: npm ci
       - run: npm test
 
       - name: Build native installer
         run: npm run tauri -- build --bundles ${{ matrix.bundle }} -- --locked
+
+      - name: Test native modules
+        run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
+
+      - name: Test text expansion in another X11 application
+        if: runner.os == 'Linux'
+        run: xvfb-run -a dbus-run-session -- /usr/bin/python3 .github/scripts/test_snippets_x11.py src-tauri/target/release/devkit
 
       - name: Upload installer
         uses: actions/upload-artifact@v7

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-expansion-enabled"
+description = "Enables the set_expansion_enabled command without any pre-configured scope."
+commands.allow = ["set_expansion_enabled"]
+
+[[permission]]
+identifier = "deny-set-expansion-enabled"
+description = "Denies the set_expansion_enabled command without any pre-configured scope."
+commands.deny = ["set_expansion_enabled"]

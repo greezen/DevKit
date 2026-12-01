@@ -45,6 +45,7 @@ kbd { font: 11px var(--mono); border-radius: 4px; white-space: nowrap; }
 .tone-hash { --ink:#ec9ba4; --wash:#dd7d891c; }
 .tone-url { --ink:#9cb6ff; --wash:#7595ff24; }
 .tone-base64 { --ink:#7acfd4; --wash:#34aab624; }
+.tone-snippets { --ink:#f2c184; --wash:#cf932828; }
 .tone-snip { --ink:#e5a4dc; --wash:#cc7cc824; }
 .nav-empty { font-size: 12px; padding: 0 12px; color: #bbb8ca; }
 .side-bottom { padding: 11px 0 0; margin-top: 12px; border-top: 1px solid #ffffff16; }

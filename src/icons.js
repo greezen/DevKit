@@ -31,6 +31,7 @@ const paths = {
   alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3h.01"/>',
   clipboard: '<path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="2" width="6" height="5" rx="1"/>',
   bracesFile: '<path d="M6 3h8l4 4v14H6zM14 3v5h4"/>',
+  snippets: '<path d="M13 3 5 14h6l-1 7 9-12h-7l1-6Z"/>',
   package: '<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10m-5-17 10 5"/>'
 };
 

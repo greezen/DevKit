@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-render-snippet"
+description = "Enables the render_snippet command without any pre-configured scope."
+commands.allow = ["render_snippet"]
+
+[[permission]]
+identifier = "deny-render-snippet"
+description = "Denies the render_snippet command without any pre-configured scope."
+commands.deny = ["render_snippet"]

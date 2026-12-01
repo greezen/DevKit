@@ -1,0 +1,55 @@
+.phr-module { display: grid; gap: 16px; }
+.phr-module h2, .phr-module h3 { margin: 0; color: var(--text); font-size: 14px; }
+.phr-engine, .phr-card { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.phr-engine { display: flex; align-items: center; gap: 12px; padding: 14px 18px; }
+.phr-engine-icon { display: grid; place-items: center; width: 36px; height: 36px; flex: 0 0 auto; border-radius: 8px; background: var(--accent-soft); color: var(--accent); }
+.phr-engine-copy { min-width: 0; flex: 1; }
+.phr-engine-copy h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.phr-engine-copy h2 span { font-size: 11px; font-weight: 500; color: var(--muted); }
+.phr-engine-copy h2 .phr-active { color: #247355; }
+.phr-engine-copy p, .phr-hint, .phr-feedback, .phr-empty { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.phr-engine-actions, .phr-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.phr-grid { display: grid; grid-template-columns: minmax(180px, .7fr) minmax(300px, 1.4fr); gap: 16px; align-items: start; }
+.phr-card { min-width: 0; overflow: hidden; }
+.phr-card > header { display: flex; align-items: center; justify-content: space-between; min-height: 52px; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+.phr-card > header button { height: 29px; }
+.phr-card [data-count] { margin-left: 5px; font: 12px var(--mono); color: var(--muted); }
+.phr-search { display: flex; align-items: center; gap: 7px; margin: 14px 12px 8px; padding: 0 9px; height: 34px; color: var(--muted); background: var(--canvas); border: 1px solid var(--border); border-radius: 7px; }
+.phr-search:focus-within { border-color: var(--accent); }
+.phr-search input { width: 100%; min-width: 0; padding: 0; border: none; outline: none; background: transparent; font-size: 12px; }
+.phr-list { display: grid; gap: 3px; padding: 0 7px 8px; max-height: min(58vh, 470px); overflow: auto; }
+.phr-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 10px; width: 100%; padding: 9px 11px; border: 1px solid transparent; border-radius: 7px; background: transparent; text-align: left; }
+.phr-item:hover { background: var(--canvas); }
+.phr-item[aria-current=true] { background: var(--accent-soft); }
+.phr-item strong, .phr-item code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phr-item strong { font-size: 13px; }
+.phr-item code { grid-column: 1 / -1; color: var(--muted); font: 12px var(--mono); }
+.phr-on, .phr-off { font-size: 11px; color: var(--muted); }
+.phr-on { color: #347258; }
+.phr-empty { padding: 17px 10px; }
+.phr-library [data-reload] { margin: 0 12px 12px; }
+.phr-fields { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 16px; border: none; }
+.phr-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.phr-fields label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.phr-fields :is(input:not([type=checkbox]), select, textarea) { width: 100%; min-width: 0; padding: 8px 10px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 7px; font-size: 13px; font-weight: 400; }
+.phr-fields :is([name=trigger], textarea) { font-family: var(--mono); }
+.phr-fields .phr-checkbox { display: flex; align-items: center; align-self: end; gap: 7px; min-height: 35px; color: var(--text); }
+.phr-checkbox input { margin: 0; accent-color: var(--accent); width: 15px; height: 15px; }
+.phr-fields textarea { resize: vertical; min-height: 104px; line-height: 1.6; }
+.phr-fields .phr-hint { margin: -7px 0 0; }
+.phr-delete, .phr-feedback.phr-error { color: #a43140; }
+.phr-feedback { margin: 0; padding: 0 16px 14px; }
+.phr-feedback:empty { display: none; }
+.phr-output { padding: 13px 16px 15px; border-top: 1px solid var(--border); }
+.phr-output h3 { color: var(--muted); font-size: 12px; }
+.phr-output pre { margin: 8px 0 0; max-height: 180px; overflow: auto; font: 13px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.phr-module dialog h3 { overflow-wrap: anywhere; margin-bottom: 20px; }
+.phr-module dialog .phr-actions { justify-content: flex-end; }
+@media (max-width: 890px) and (min-width: 801px), (max-width: 650px) {
+  .phr-grid { grid-template-columns: minmax(0, 1fr); }
+  .phr-list { max-height: 180px; }
+}
+@media (max-width: 480px) {
+  .phr-engine { flex-wrap: wrap; }
+  .phr-engine-actions { width: 100%; }
+}

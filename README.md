@@ -1,6 +1,6 @@
 # DevKit 开发者工具箱
 
-DevKit 是一个中文 Tauri 2 桌面应用。八个工具在本机工作。输入、结果、JWT 密钥和贴图保存在当前会话中，切换工具可继续编辑。重启后保留收藏和模块启停设置。
+DevKit 是一个中文 Tauri 2 桌面应用，提供九个本地工具。转换工具的输入、结果、JWT 密钥和贴图保存在当前会话中。短语库、收藏和模块启停设置会保留到下次启动。
 
 ## 本地运行
 
@@ -16,7 +16,7 @@ npm run tauri -- dev
 | 命令 | 用途 |
 | --- | --- |
 | `npm test` | 运行转换逻辑与边界测试 |
-| `npm run dev` | 在浏览器预览界面。系统截图和置顶贴图使用桌面版 |
+| `npm run dev` | 在浏览器预览界面。系统截图、置顶贴图、脚本运行和跨应用短语展开使用桌面版 |
 | `npm run build` | 构建前端，含独立贴图窗口 |
 | `npm run tauri -- build` | 为当前操作系统生成原生安装包，默认输出到 `src-tauri/target/release/bundle/` |
 
@@ -32,8 +32,45 @@ npm run tauri -- dev
 | URL 编解码 | 处理完整 URI 或单个参数值，分别保留或编码分隔符 |
 | Base64 编解码 | UTF-8 文本与标准 Base64、Base64URL 双向转换 |
 | 截图贴图 | 截屏、打开或粘贴图片，拖选区域，复制 PNG，创建可移动的置顶贴图。Esc 关闭贴图 |
+| 全局短语 | 保存文本或脚本，手动复制结果，或在其他应用中输入缩写自动展开 |
 
 macOS 调用系统区域选择器，首次截图可能需要在系统设置中授予屏幕录制权限。Windows 可选择显示器，再在预览中框选。Linux 调用桌面的 XDG Screenshot portal，截图选择器和截图文件位置由桌面环境决定。Wayland 下窗口置顶取决于合成器支持。
+
+## 全局短语
+
+1. 在桌面版打开「全局短语」，点击「新建」。名称填 `签名`，缩写填 `:sig`，类型选「纯文本」，内容填 `开发组`。
+2. 勾选「启用此短语」，点击「保存短语」。点击「复制文本」即可粘贴到其他应用，手动复制不需要开启全局展开。
+3. 点击「开启全局展开」，确认状态为「运行中」。保持 DevKit 运行，切换到文本编辑器，用英文输入法逐字键入 `:sig`。输入最后一个字符后，缩写会被替换成 `开发组`。
+
+缩写以半角冒号开头，后接 1–32 个英文字母、数字、下划线或连字符，区分大小写。每条短语需使用唯一缩写。由于输入最后一个字符就会展开，像 `:day` 和 `:daytime` 这样的前缀组合只能启用其中一个。全局展开初始关闭。开启后可最小化窗口。退出 DevKit 会停止展开，下次启动时会尝试恢复。可在短语页面关闭，或在「模块管理」停用整个工具。
+
+### 脚本短语
+
+把类型选为 Python，缩写填 `:today`，保存以下内容。点击「运行并复制」可检查结果。开启全局展开后，在其他应用输入 `:today` 会插入本地日期。
+
+```python
+from datetime import date
+print(date.today().isoformat(), end="")
+```
+
+| 类型 | 本机解释器 |
+| --- | --- |
+| Python | macOS、Linux 使用 `python3`。Windows 依次尝试 `py -3`、`python`、`python3` |
+| JavaScript | Node.js 的 `node`，按 CommonJS 执行。可用 `process.stdout.write()` 输出 |
+| Shell | macOS、Linux 使用 `/bin/sh`。Windows 使用 `cmd.exe` 执行批处理语法 |
+| PowerShell | 使用 `pwsh`。Windows 还可使用 `powershell.exe`，须允许执行本地脚本 |
+
+脚本以当前用户的权限在临时目录中运行。安装缺少的解释器后，重新打开 DevKit。成功时会原样插入 UTF-8 标准输出，含空格和末尾换行。执行时限为 5 秒。单条内容、标准输出和标准错误输出各限 256 KiB。脚本执行期间请保持目标输入框焦点，等待结果后再继续输入。
+
+### 平台与存储
+
+| 桌面环境 | 跨应用展开条件 |
+| --- | --- |
+| macOS | 按提示在「系统设置 → 隐私与安全性」中为 DevKit 开启「输入监控」与「辅助功能」，按提示重启。系统安全输入和已识别的密码框会跳过展开 |
+| Windows | 在与 DevKit 同权限级别的普通文本编辑器中测试。目标输入框需允许系统模拟输入 |
+| Linux | 使用带 XInput、XKB 和 XTest 的 X11 桌面。非空展开结果通过系统剪贴板粘贴，会替换原剪贴板内容。Wayland 会话可在短语面板手动复制结果 |
+
+桌面短语库保存为应用配置目录中的 UTF-8 明文 JSON 文件 `snippets.json`，包含名称、缩写、正文或脚本及启用状态。可备份这个文件。macOS 的目录为 `~/Library/Application Support/app.devkit.toolbox/`，Windows 为 `%APPDATA%\app.devkit.toolbox\`，Linux 为 `$XDG_CONFIG_HOME/app.devkit.toolbox/`（默认 `~/.config/app.devkit.toolbox/`）。浏览器预览将短语存入当前站点的本地存储，和桌面短语库独立。
 
 ## 模块扩展
 
