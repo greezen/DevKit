@@ -1,28 +1,27 @@
 use super::{Engine, Key};
 use std::{
     ffi::c_void,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        mpsc, Arc, OnceLock,
-    },
-    thread,
+    sync::{Arc, OnceLock},
 };
 
 unsafe extern "C" {
-    fn dk_mac_watch(
+    fn dk_mac_watch_start(
         ctx: *mut c_void,
         prompt: bool,
         tracking: extern "C" fn(*mut c_void) -> bool,
-        running: extern "C" fn(*mut c_void) -> bool,
-        ready: extern "C" fn(*mut c_void, i32),
-        key: extern "C" fn(*mut c_void, i32, i32, usize),
-    ) -> i32;
+        key: extern "C" fn(*mut c_void, i32, i32, usize, bool),
+        release: extern "C" fn(*mut c_void),
+        error: *mut i32,
+    ) -> *mut c_void;
+    fn dk_mac_watch_stop(handle: *mut c_void);
     fn dk_mac_current(
         pid: i32,
         focus: usize,
         prefix: *const u8,
         size: usize,
         caret: *mut i64,
+        per_key_focus: bool,
+        text_verified: *mut bool,
     ) -> bool;
     fn dk_ax_retain(focus: usize);
     fn dk_ax_release(focus: usize);
@@ -37,6 +36,7 @@ unsafe extern "C" {
         size: usize,
         ctx: *mut c_void,
         valid: extern "C" fn(*mut c_void) -> bool,
+        per_key_focus: bool,
     ) -> i32;
 }
 
@@ -51,7 +51,14 @@ impl Drop for Focus {
 pub(super) struct Target {
     pid: i32,
     focus: Arc<Focus>,
-    caret: Arc<OnceLock<i64>>,
+    verified: Arc<OnceLock<VerifiedCaret>>,
+    per_key_focus: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct VerifiedCaret {
+    position: i64,
+    text_verified: bool,
 }
 impl PartialEq for Target {
     fn eq(&self, other: &Self) -> bool {
@@ -60,31 +67,17 @@ impl PartialEq for Target {
 }
 impl Eq for Target {}
 
-struct Context {
-    engine: Arc<Engine>,
-    running: Arc<AtomicBool>,
-    ready: mpsc::Sender<i32>,
-    registered: AtomicBool,
+// The Objective-C observer owns the Box while its callbacks can run.
+extern "C" fn release(ctx: *mut c_void) {
+    drop(unsafe { Box::from_raw(ctx.cast::<Arc<Engine>>()) });
 }
 
-// The watch thread owns Context for the entire synchronous call to dk_mac_watch.
-fn context<'a>(ctx: *mut c_void) -> &'a Context {
-    unsafe { &*ctx.cast::<Context>() }
-}
 extern "C" fn tracking(ctx: *mut c_void) -> bool {
-    context(ctx).engine.tracking()
+    unsafe { &*ctx.cast::<Arc<Engine>>() }.tracking()
 }
-extern "C" fn running(ctx: *mut c_void) -> bool {
-    context(ctx).running.load(Ordering::Acquire)
-}
-extern "C" fn ready(ctx: *mut c_void, result: i32) {
-    context(ctx)
-        .registered
-        .store(result == 0, Ordering::Release);
-    let _ = context(ctx).ready.send(result);
-}
-extern "C" fn key(ctx: *mut c_void, event: i32, pid: i32, focus: usize) {
-    let engine = &context(ctx).engine;
+
+extern "C" fn key(ctx: *mut c_void, event: i32, pid: i32, focus: usize, per_key_focus: bool) {
+    let engine = unsafe { &*ctx.cast::<Arc<Engine>>() };
     if focus == 0 {
         engine.interrupt();
         return;
@@ -102,22 +95,18 @@ extern "C" fn key(ctx: *mut c_void, event: i32, pid: i32, focus: usize) {
         Target {
             pid,
             focus: Arc::new(Focus(focus)),
-            caret: Arc::default(),
+            verified: Arc::default(),
+            per_key_focus,
         },
         key,
     );
 }
 
-pub(super) struct Watch {
-    running: Arc<AtomicBool>,
-    thread: Option<thread::JoinHandle<()>>,
-}
+pub(super) struct Watch(usize);
+
 impl Drop for Watch {
     fn drop(&mut self) {
-        self.running.store(false, Ordering::Release);
-        if let Some(handle) = self.thread.take() {
-            let _ = handle.join();
-        }
+        unsafe { dk_mac_watch_stop(self.0 as *mut c_void) };
     }
 }
 
@@ -126,55 +115,33 @@ pub(super) fn supported() -> Result<(), String> {
 }
 
 pub(super) fn start(engine: Arc<Engine>, prompt: bool) -> Result<Watch, String> {
-    let running_flag = Arc::new(AtomicBool::new(true));
-    let (sender, receiver) = mpsc::channel();
-    let mut ctx = Context {
-        engine,
-        running: running_flag.clone(),
-        ready: sender,
-        registered: AtomicBool::new(false),
-    };
-    let handle = thread::Builder::new()
-        .name("devkit-expansion".into())
-        .spawn(move || {
-            let code = unsafe {
-                dk_mac_watch(
-                    (&mut ctx as *mut Context).cast(),
-                    prompt,
-                    tracking,
-                    running,
-                    ready,
-                    key,
-                )
-            };
-            if code != 0
-                && ctx.registered.load(Ordering::Acquire)
-                && ctx.running.load(Ordering::Acquire)
-            {
-                ctx.engine.failed(error_for(code));
-            }
-        })
-        .map_err(|err| err.to_string())?;
-    let watch = Watch {
-        running: running_flag,
-        thread: Some(handle),
-    };
-    match receiver.recv().map_err(|err| err.to_string())? {
-        0 => Ok(watch),
-        code => Err(error_for(code)),
+    let context = Box::into_raw(Box::new(engine)).cast();
+    let mut error = 0;
+    let handle = unsafe { dk_mac_watch_start(context, prompt, tracking, key, release, &mut error) };
+    if handle.is_null() {
+        Err(error_for(error))
+    } else {
+        Ok(Watch(handle as usize))
     }
 }
 
 fn error_for(code: i32) -> String {
     match code {
-        1 => "请在系统设置的「隐私与安全性 → 输入监控」中允许 DevKit，重启后再开启。".into(),
-        2 => "请在系统设置的「隐私与安全性 → 辅助功能」中允许 DevKit，再开启全局展开。".into(),
+        1 | 2 => {
+            let setting = if code == 1 {
+                "输入监控"
+            } else {
+                "辅助功能"
+            };
+            format!("请在「系统设置 → 隐私与安全性 → {setting}」中允许 DevKit。若更新后开关已打开仍出现此提示，请移除旧条目，重新添加「应用程序」里的 DevKit，然后完全退出并重新打开 DevKit。")
+        }
         _ => "系统输入观察已中断，请重新开启全局展开。".into(),
     }
 }
 
 pub(super) fn is_current(target: &Target, trigger: &str) -> bool {
     let mut caret = -1;
+    let mut text_verified = false;
     let same = unsafe {
         dk_mac_current(
             target.pid,
@@ -182,9 +149,15 @@ pub(super) fn is_current(target: &Target, trigger: &str) -> bool {
             trigger.as_ptr(),
             trigger.len(),
             &mut caret,
+            target.per_key_focus,
+            &mut text_verified,
         )
     };
-    same && *target.caret.get_or_init(|| caret) == caret
+    let observed = VerifiedCaret {
+        position: caret,
+        text_verified,
+    };
+    same && target.verified.get_or_init(|| observed) == &observed
 }
 
 pub(super) fn replace(
@@ -197,17 +170,19 @@ pub(super) fn replace(
     extern "C" fn check(ctx: *mut c_void) -> bool {
         unsafe { (&*ctx.cast::<&dyn Fn() -> bool>())() }
     }
+    let verified = target.verified.get().ok_or("缺少原始光标位置")?;
     let result = unsafe {
         dk_mac_replace(
             target.pid,
             target.focus.0,
-            *target.caret.get().ok_or("缺少原始光标位置")?,
+            verified.position,
             trigger.as_ptr(),
             trigger.len(),
             text.as_ptr(),
             text.len(),
             (&valid as *const &dyn Fn() -> bool).cast_mut().cast(),
             check,
+            target.per_key_focus && !verified.text_verified,
         )
     };
     match result {

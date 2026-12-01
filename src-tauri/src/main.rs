@@ -85,8 +85,10 @@ fn main() {
         .expect("failed to build DevKit")
         .run(|_app, _event| {
             #[cfg(target_os = "macos")]
-            if matches!(_event, tauri::RunEvent::Reopen { .. }) {
-                activate_main(_app);
+            match _event {
+                tauri::RunEvent::Reopen { .. } => activate_main(_app),
+                tauri::RunEvent::Exit => expansion::shutdown(_app),
+                _ => {}
             }
         });
 }

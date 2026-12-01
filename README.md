@@ -78,6 +78,8 @@ echo PHP_VERSION;
 | Windows | 在与 DevKit 同权限级别的普通文本编辑器中测试。目标输入框需允许系统模拟输入 |
 | Linux | 使用带 XInput、XKB 和 XTest 的 X11 桌面。非空展开结果通过系统剪贴板粘贴，会替换原剪贴板内容。Wayland 会话可在短语面板手动复制结果 |
 
+macOS 测试包使用临时签名。安装新版后，如果 DevKit 仍提示缺少权限，而系统开关已打开，请从提示对应的权限列表移除旧 DevKit，点「+」重新选择 `/Applications/DevKit.app`，再完全退出并重新打开 DevKit。已保存的短语可继续使用。
+
 桌面短语库保存为应用配置目录中的 UTF-8 明文 JSON 文件 `snippets.json`，包含名称、缩写、正文或脚本及启用状态。可备份这个文件。macOS 的目录为 `~/Library/Application Support/app.devkit.toolbox/`，Windows 为 `%APPDATA%\app.devkit.toolbox\`，Linux 为 `$XDG_CONFIG_HOME/app.devkit.toolbox/`（默认 `~/.config/app.devkit.toolbox/`）。浏览器预览将短语存入当前站点的本地存储，和桌面短语库独立。
 
 ## 模块扩展

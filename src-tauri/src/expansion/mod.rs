@@ -182,6 +182,7 @@ impl Engine {
         }
     }
 
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     fn failed(&self, message: String) {
         self.live.store(false, SeqCst);
         self.interrupt();
@@ -400,19 +401,15 @@ pub fn expansion_status(state: State<'_, Expansion>) -> Result<Status, String> {
     Ok(state.0.lock().map_err(|_| "展开服务状态异常")?.status())
 }
 
-#[tauri::command]
-pub async fn set_expansion_enabled(
-    app: AppHandle,
-    state: State<'_, Expansion>,
-    enabled: bool,
-) -> Result<Status, String> {
+fn set_enabled(app: &AppHandle, enabled: bool) -> Result<Status, String> {
+    let state = app.state::<Expansion>();
     let mut service = state.0.lock().map_err(|_| "展开服务状态异常")?;
     service.message.clear();
     let dir = app.path().app_config_dir().map_err(|err| err.to_string())?;
     if enabled {
         if let Err(err) = service
             .acquire(&dir)
-            .and_then(|lease| service.enable(&app, lease, true))
+            .and_then(|lease| service.enable(app, lease, true))
         {
             service.message = err;
         }
@@ -420,6 +417,30 @@ pub async fn set_expansion_enabled(
         service.disable(&dir)?;
     }
     Ok(service.status())
+}
+
+#[tauri::command]
+pub async fn set_expansion_enabled(app: AppHandle, enabled: bool) -> Result<Status, String> {
+    #[cfg(target_os = "macos")]
+    {
+        // AppKit owns the monitor on its main thread. Acquire the service lock there as well.
+        let (reply, mut result) = tauri::async_runtime::channel(1);
+        let handle = app.clone();
+        app.run_on_main_thread(move || {
+            let _ = reply.try_send(set_enabled(&handle, enabled));
+        })
+        .map_err(|err| err.to_string())?;
+        result.recv().await.ok_or("应用已退出")?
+    }
+    #[cfg(not(target_os = "macos"))]
+    set_enabled(&app, enabled)
+}
+
+#[cfg(target_os = "macos")]
+pub fn shutdown(app: &AppHandle) {
+    let state = app.state::<Expansion>();
+    let mut service = state.0.lock().unwrap_or_else(|err| err.into_inner());
+    service.stop();
 }
 
 #[cfg(test)]

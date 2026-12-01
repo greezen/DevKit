@@ -1,24 +1,40 @@
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 #import <ApplicationServices/ApplicationServices.h>
+#import <stdatomic.h>
 #import <unistd.h>
 
-// Only trigger candidates cross this boundary. No callback receives a string.
-typedef struct {
-    void *rust;
+typedef void (*KeyCallback)(void *, int, pid_t, AXUIElementRef, bool);
+
+// Blocks capture the observer weakly. A callback already in flight holds its own strong reference,
+// which keeps the Rust context alive even if another thread concurrently stops the service.
+@interface DKExpansionObserver : NSObject {
+@public
+    void *context;
     bool (*tracking)(void *);
-    bool (*running)(void *);
-    void (*ready)(void *, int);
-    void (*key)(void *, int, pid_t, AXUIElementRef);
-    CFMachPortRef tap;
-} Observer;
+    KeyCallback key;
+    void (*releaseContext)(void *);
+    atomic_bool active;
+    AXUIElementRef focus;
+    pid_t pid;
+    bool perKeyFocus;
+}
+@property(nonatomic, strong) id globalMonitor;
+@property(nonatomic, strong) id activationObserver;
+@end
+
+@implementation DKExpansionObserver
+- (void)dealloc {
+    if (focus) CFRelease(focus);
+    if (releaseContext) releaseContext(context);
+}
+@end
 
 static const int64_t ownEvent = 0x444b545850;
-static int candidateKey(CGEventRef event, bool tracking) {
-    if (CGEventGetFlags(event) & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl | kCGEventFlagMaskAlternate)) return -1;
-    if (tracking && CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode) == kVK_Delete) return -2;
-    // AppKit applies the keyboard layout and current modifiers even for a keycode-only event.
-    NSString *characters = [NSEvent eventWithCGEvent:event].characters;
+static int candidateKey(NSEvent *event, bool tracking) {
+    if (event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption)) return -1;
+    if (tracking && event.keyCode == kVK_Delete) return -2;
+    NSString *characters = event.characters;
     if (characters.length != 1) return -1;
     unichar c = [characters characterAtIndex:0];
     if (c == ':' || (tracking && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
@@ -26,83 +42,129 @@ static int candidateKey(CGEventRef event, bool tracking) {
     return -1;
 }
 
-static AXUIElementRef copyTarget(pid_t *pid) {
-    NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
-    if (!front || front.processIdentifier == getpid() || IsSecureEventInputEnabled()) return NULL;
-    *pid = front.processIdentifier;
-    AXUIElementRef app = AXUIElementCreateApplication(*pid);
+static AXUIElementRef copyFocused(pid_t pid, float timeout) {
+    AXUIElementRef app = AXUIElementCreateApplication(pid);
     if (!app) return NULL;
-    AXUIElementSetMessagingTimeout(app, 0.12);
+    AXUIElementSetMessagingTimeout(app, timeout);
     CFTypeRef element = NULL;
     AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute, &element);
     CFRelease(app);
-    if (!element || CFGetTypeID(element) != AXUIElementGetTypeID()) {
-        if (element) CFRelease(element);
-        return NULL;
-    }
-    AXUIElementRef target = (AXUIElementRef)element;
-    AXUIElementSetMessagingTimeout(target, 0.12);
+    if (element && CFGetTypeID(element) == AXUIElementGetTypeID()) return (AXUIElementRef)element;
+    if (element) CFRelease(element);
+    return NULL;
+}
+
+static AXUIElementRef copyTarget(pid_t *pid, float timeout) {
+    NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
+    if (!front || front.processIdentifier == getpid() || IsSecureEventInputEnabled()) return NULL;
+    *pid = front.processIdentifier;
+    AXUIElementRef target = copyFocused(*pid, timeout);
+    if (!target) return NULL;
+    AXUIElementSetMessagingTimeout(target, timeout);
     CFTypeRef subrole = NULL;
-    AXUIElementCopyAttributeValue(target, kAXSubroleAttribute, &subrole);
+    AXError queried = AXUIElementCopyAttributeValue(target, kAXSubroleAttribute, &subrole);
+    bool unavailable = queried != kAXErrorSuccess && queried != kAXErrorAttributeUnsupported &&
+                       queried != kAXErrorNoValue && queried != kAXErrorNotImplemented;
     bool secure = subrole && CFEqual(subrole, kAXSecureTextFieldSubrole);
     if (subrole) CFRelease(subrole);
-    if (secure) { CFRelease(target); return NULL; }
+    if (unavailable || secure) { CFRelease(target); return NULL; }
     return target;
 }
 
-static CGEventRef observe(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *data) {
-    (void)proxy;
-    @autoreleasepool {
-        Observer *observer = data;
-        if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
-            observer->key(observer->rust, -1, 0, NULL);
-            CGEventTapEnable(observer->tap, true);
-            return event;
-        }
-        if (CGEventGetIntegerValueField(event, kCGEventSourceUserData) == ownEvent) return event;
-        CGKeyCode code = CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
-        if (type == kCGEventFlagsChanged && (code == kVK_Shift || code == kVK_RightShift)) return event;
-        int key = type == kCGEventKeyDown ? candidateKey(event, observer->tracking(observer->rust)) : -1;
-        pid_t pid = 0;
-        AXUIElementRef target = key == -1 ? NULL : copyTarget(&pid);
-        observer->key(observer->rust, target ? key : -1, pid, target);
-        if (target) CFRelease(target);
-    }
-    return event;
+static int checkRange(AXUIElementRef focus, NSString *trigger, CFRange *selection);
+
+static void clearFocus(DKExpansionObserver *observer) {
+    if (observer->focus) CFRelease(observer->focus);
+    observer->focus = NULL;
+    observer->pid = 0;
 }
 
-int dk_mac_watch(void *rust, bool prompt, bool (*tracking)(void *), bool (*running)(void *),
-                 void (*ready)(void *, int), void (*key)(void *, int, pid_t, AXUIElementRef)) {
+static void observeKey(NSEvent *event, DKExpansionObserver *observer) {
+    if (!observer || !atomic_load(&observer->active) || !NSThread.isMainThread) return;
+    CGEventRef quartz = event.CGEvent;
+    if (quartz && CGEventGetIntegerValueField(quartz, kCGEventSourceUserData) == ownEvent) return;
+    NSEventType type = event.type;
+    if (type == NSEventTypeFlagsChanged && (event.keyCode == kVK_Shift || event.keyCode == kVK_RightShift)) return;
+    int candidate = -1;
+    if (type == NSEventTypeKeyDown && !IsSecureEventInputEnabled())
+        candidate = candidateKey(event, observer->tracking(observer->context));
+    if (candidate == ':') {
+        clearFocus(observer);
+        observer->focus = copyTarget(&observer->pid, 0.04);
+        // Only probe an empty range. When the editor exposes text, verify the entire trigger
+        // on the worker. Otherwise keep the existing fallback by checking focus on each key.
+        CFRange caret = {-1, 0};
+        observer->perKeyFocus = observer->focus && checkRange(observer->focus, @"", &caret) == 0;
+    } else if (candidate == -1 || (observer->focus &&
+               NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != observer->pid)) {
+        clearFocus(observer);
+    } else if (observer->focus && observer->perKeyFocus) {
+        AXUIElementRef current = copyFocused(observer->pid, 0.04);
+        if (!current || !CFEqual(current, observer->focus)) clearFocus(observer);
+        if (current) CFRelease(current);
+    }
+    if (atomic_load(&observer->active)) {
+        observer->key(observer->context, observer->focus ? candidate : -1, observer->pid,
+                      observer->focus, observer->perKeyFocus);
+        if (observer->focus && !observer->tracking(observer->context)) clearFocus(observer);
+    }
+}
+
+void *dk_mac_watch_start(void *context, bool prompt, bool (*tracking)(void *), KeyCallback key,
+                         void (*releaseContext)(void *), int *error) {
     @autoreleasepool {
+        DKExpansionObserver *observer = [DKExpansionObserver new];
+        observer->context = context;
+        observer->tracking = tracking;
+        observer->key = key;
+        observer->releaseContext = releaseContext;
+        atomic_init(&observer->active, false);
+        *error = 3;
+        if (!NSThread.isMainThread) return NULL;
         if (!CGPreflightListenEventAccess() && !(prompt && CGRequestListenEventAccess())) {
-            ready(rust, 1); return 1;
+            *error = 1; return NULL;
         }
         NSDictionary *options = prompt ? @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES} : nil;
         if (!AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options) ||
                 (!CGPreflightPostEventAccess() && !(prompt && CGRequestPostEventAccess()))) {
-            ready(rust, 2); return 2;
+            *error = 2; return NULL;
         }
-        Observer observer = {rust, tracking, running, ready, key, NULL};
-        CGEventMask mask = CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventFlagsChanged) |
-            CGEventMaskBit(kCGEventLeftMouseDown) | CGEventMaskBit(kCGEventRightMouseDown) |
-            CGEventMaskBit(kCGEventOtherMouseDown);
-        observer.tap = CGEventTapCreate(kCGSessionEventTap, kCGTailAppendEventTap,
-            kCGEventTapOptionListenOnly, mask, observe, &observer);
-        if (!observer.tap) { ready(rust, 3); return 3; }
-        CFRunLoopSourceRef source = CFMachPortCreateRunLoopSource(NULL, observer.tap, 0);
-        if (!source) { CFRelease(observer.tap); ready(rust, 3); return 3; }
-        CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode);
-        CGEventTapEnable(observer.tap, true);
-        ready(rust, 0);
-        while (running(rust) && CFMachPortIsValid(observer.tap)) {
-            @autoreleasepool { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.12, false); }
-        }
-        CGEventTapEnable(observer.tap, false);
-        CFRunLoopRemoveSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode);
-        CFRelease(source);
-        CFRelease(observer.tap);
-        return running(rust) ? 3 : 0;
+        __weak DKExpansionObserver *weakObserver = observer;
+        NSEventMask mask = NSEventMaskKeyDown | NSEventMaskFlagsChanged | NSEventMaskLeftMouseDown |
+                           NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown;
+        observer.globalMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:mask handler:^(NSEvent *event) {
+            observeKey(event, weakObserver);
+        }];
+        if (!observer.globalMonitor) return NULL;
+        // An app switch can happen without a key or click being delivered to the global monitor.
+        observer.activationObserver = [NSWorkspace.sharedWorkspace.notificationCenter
+            addObserverForName:NSWorkspaceDidActivateApplicationNotification object:nil
+            queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                (void)note;
+                DKExpansionObserver *live = weakObserver;
+                if (live && atomic_load(&live->active)) {
+                    clearFocus(live);
+                    live->key(live->context, -1, 0, NULL, false);
+                }
+            }];
+        atomic_store(&observer->active, true);
+        *error = 0;
+        return (__bridge_retained void *)observer;
     }
+}
+
+void dk_mac_watch_stop(void *handle) {
+    if (!handle) return;
+    DKExpansionObserver *observer = (__bridge_transfer DKExpansionObserver *)handle;
+    atomic_store(&observer->active, false);
+    void (^remove)(void) = ^{
+        [NSEvent removeMonitor:observer.globalMonitor];
+        [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:observer.activationObserver];
+        observer.globalMonitor = nil;
+        observer.activationObserver = nil;
+    };
+    if (NSThread.isMainThread) remove();
+    else dispatch_async(dispatch_get_main_queue(), remove);
 }
 
 void dk_ax_retain(AXUIElementRef ref) { CFRetain(ref); }
@@ -133,15 +195,18 @@ static int checkRange(AXUIElementRef focus, NSString *trigger, CFRange *selectio
     return matches ? 1 : -1;
 }
 
-bool dk_mac_current(pid_t pid, AXUIElementRef expected, const uint8_t *prefix, size_t size, int64_t *caret) {
+bool dk_mac_current(pid_t pid, AXUIElementRef expected, const uint8_t *prefix, size_t size,
+                    int64_t *caret, bool perKeyFocus, bool *textVerified) {
     @autoreleasepool {
         pid_t current = 0;
-        AXUIElementRef focus = copyTarget(&current);
+        AXUIElementRef focus = copyTarget(&current, 0.12);
         bool same = focus && current == pid && CFEqual(focus, expected);
         if (same) {
             CFRange range = {-1, 0};
             NSString *trigger = [[NSString alloc] initWithBytes:prefix length:size encoding:NSUTF8StringEncoding];
-            same = checkRange(focus, trigger, &range) >= 0;
+            int checked = checkRange(focus, trigger, &range);
+            *textVerified = checked == 1;
+            same = checked == 1 || (checked == 0 && perKeyFocus);
             *caret = range.location;
         }
         if (focus) CFRelease(focus);
@@ -165,10 +230,10 @@ static bool postKey(pid_t pid, CGEventSourceRef source, CGKeyCode code, const Un
 }
 
 int dk_mac_replace(pid_t pid, AXUIElementRef expected, int64_t originalCaret, const uint8_t *prefix, size_t prefixSize,
-                   const uint8_t *bytes, size_t size, void *ctx, bool (*valid)(void *)) {
+                   const uint8_t *bytes, size_t size, void *ctx, bool (*valid)(void *), bool perKeyFocus) {
     @autoreleasepool {
         pid_t currentPid = 0;
-        AXUIElementRef focus = copyTarget(&currentPid);
+        AXUIElementRef focus = copyTarget(&currentPid, 0.12);
         if (!focus) return 1;
         bool same = pid == currentPid && CFEqual(focus, expected);
         if (!same || !valid(ctx)) { CFRelease(focus); return 1; }
@@ -176,7 +241,7 @@ int dk_mac_replace(pid_t pid, AXUIElementRef expected, int64_t originalCaret, co
         NSString *text = [[NSString alloc] initWithBytes:bytes length:size encoding:NSUTF8StringEncoding];
         CFRange selection = {-1, 0};
         int checked = checkRange(focus, trigger, &selection);
-        if (checked < 0 || selection.location != originalCaret || !valid(ctx)) { CFRelease(focus); return 1; }
+        if (checked < 0 || (checked == 0 && !perKeyFocus) || selection.location != originalCaret || !valid(ctx)) { CFRelease(focus); return 1; }
         // Standard accessible text controls can perform the replacement without posting keystrokes.
         Boolean rangeSettable = false, textSettable = false;
         if (checked == 1 &&
