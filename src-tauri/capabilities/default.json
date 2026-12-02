@@ -6,7 +6,9 @@
   ],
   "permissions": [
     "core:default",
+    "core:app:allow-exit",
     "core:app:allow-set-app-theme",
+    "core:window:allow-hide",
     "allow-copy-text",
     "allow-read-text",
     "allow-read-image",

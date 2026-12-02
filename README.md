@@ -4,6 +4,8 @@ DevKit 是一个中文 Tauri 2 桌面应用，提供九个本地工具。转换�
 
 在右上角的「外观」选择「随系统」「浅色」或「深色」。默认随系统实时切换。手动选择会保存在本机，重启后继续生效。
 
+在桌面版主窗口按 Esc 或点击系统关闭按钮可转入后台，已开启的全局短语继续工作。弹窗或搜索栏打开时，Esc 会先收起它。用托盘菜单的「显示主窗口」或再次打开 DevKit 可回到原窗口；macOS 也可点击程序坞图标。要结束进程，请选择「退出 DevKit」。
+
 ## 本地运行
 
 准备 Node.js 22.12+、npm、稳定版 Rust 和对应系统的原生构建环境。macOS 使用 Xcode Command Line Tools，Windows 使用 Microsoft C++ Build Tools 和 WebView2，Linux 使用 WebKitGTK 4.1。Ubuntu 的依赖清单见构建工作流。[Tauri 环境准备](https://v2.tauri.app/start/prerequisites/) · [本项目构建工作流](.github/workflows/desktop.yml)
@@ -42,9 +44,9 @@ macOS 调用系统区域选择器，首次截图可能需要在系统设置中�
 
 1. 在桌面版打开「全局短语」，点击「新建」。名称填 `签名`，缩写填 `:sig`，类型选「纯文本」，内容填 `开发组`。
 2. 勾选「启用此短语」，点击「保存短语」。点击「复制文本」即可粘贴到其他应用，手动复制不需要开启全局展开。
-3. 点击「开启全局展开」，确认状态为「运行中」。保持 DevKit 运行，切换到文本编辑器，用英文输入法逐字键入 `:sig`。输入最后一个字符后，缩写会被替换成 `开发组`。
+3. 点击「开启全局展开」，确认状态为「运行中」。切换到文本编辑器，逐字键入 `:sig`、`：ｓｉｇ` 或 `：sｉg`。输入最后一个字符后，缩写会被替换成 `开发组`。
 
-缩写以半角冒号开头，后接 1–32 个英文字母、数字、下划线或连字符，区分大小写。每条短语需使用唯一缩写。由于输入最后一个字符就会展开，像 `:day` 和 `:daytime` 这样的前缀组合只能启用其中一个。全局展开初始关闭。开启后可最小化窗口。退出 DevKit 会停止展开，下次启动时会尝试恢复。可在短语页面关闭，或在「模块管理」停用整个工具。
+缩写以冒号开头，后接 1–32 个英文字母、数字、下划线或连字符。全角和半角可混用，保存后统一显示为半角。字母区分大小写。每条短语需使用唯一缩写。由于输入最后一个字符就会展开，像 `:day` 和 `:daytime` 这样的前缀组合只能启用其中一个。全局展开初始关闭。退出 DevKit 会停止展开，下次启动时会尝试恢复。可在短语页面关闭，或在「模块管理」停用整个工具。
 
 ### 脚本短语
 
@@ -82,7 +84,9 @@ echo PHP_VERSION;
 
 macOS 测试包使用临时签名。安装新版后，如果 DevKit 仍提示缺少权限，而系统开关已打开，请从提示对应的权限列表移除旧 DevKit，点「+」重新选择 `/Applications/DevKit.app`，再完全退出并重新打开 DevKit。已保存的短语可继续使用。
 
-在 macOS 的 VS Code 代码编辑区和 Codex 桌面输入框中，DevKit 通过编辑器的键盘输入路径替换缩写，保留系统剪贴板。编辑器首次提供辅助功能信息可能需要几秒。若已配置 `:ttt`，可在空白编辑区逐字输入，最后一个 `t` 就会触发展开，无需按回车。
+在 macOS 的网页单行输入框、多行输入框和可编辑区域中，DevKit 通过键盘输入替换缩写，页面可以通过 `input` 事件读取更新后的内容。单行输入框会去掉短语中的换行，多行输入框会保留换行。只读或禁用的网页控件会跳过展开。若网页控件的 Tab 输入方式未知，含 Tab 的短语会保留原缩写，可在短语面板复制结果。
+
+VS Code 代码编辑区和 Codex 桌面输入框也使用键盘输入。macOS 展开会保留系统剪贴板。编辑器首次提供辅助功能信息可能需要几秒。若已配置 `:ttt`，逐字输入最后一个 `t` 即会触发展开，无需按回车。
 
 桌面短语库保存为应用配置目录中的 UTF-8 明文 JSON 文件 `snippets.json`，包含名称、缩写、正文或脚本及启用状态。可备份这个文件。macOS 的目录为 `~/Library/Application Support/app.devkit.toolbox/`，Windows 为 `%APPDATA%\app.devkit.toolbox\`，Linux 为 `$XDG_CONFIG_HOME/app.devkit.toolbox/`（默认 `~/.config/app.devkit.toolbox/`）。浏览器预览将短语存入当前站点的本地存储，和桌面短语库独立。
 
@@ -120,7 +124,7 @@ export default {
 
 ## GitHub 自动打包
 
-版本更新记录见 [v0.1.2 更新说明](docs/releases/v0.1.2.md) 和 [v0.1.1 更新说明](docs/releases/v0.1.1.md)。
+版本更新记录见 [v0.1.3](docs/releases/v0.1.3.md)、[v0.1.2](docs/releases/v0.1.2.md) 和 [v0.1.1](docs/releases/v0.1.1.md)。
 
 将本目录作为仓库根目录，保留 `.github/workflows/desktop.yml`、`package-lock.json` 和 `src-tauri/Cargo.lock`。向 `main` 或 `master` 推送、推送 `v*` 标签，或手动运行 **Desktop packages**，会触发四个独立的构建任务。
 
@@ -133,6 +137,6 @@ export default {
 
 每个任务安装锁定依赖、执行测试、构建原生安装包，然后上传到该次运行的 **Artifacts**。构建任务使用只读权限，发布任务单独使用写权限上传安装包。macOS 使用 ad-hoc 签名，Windows 安装包未配置发布者证书；对外发布的公证或签名需使用发布者自己的凭据。
 
-推送与应用版本匹配的标签（例如 `v0.1.2`）后，四个构建任务全部成功时，工作流会将原始安装包上传到 [GitHub Releases](https://github.com/greezen/DevKit/releases)。新 Release 使用 `docs/releases/<标签>.md` 中的更新说明，在四个附件通过 SHA-256 核对后发布。已有 Release 缺少附件时，分支构建也可从其标签对应的成功构建中补传。已上传的同名附件会保留。
+推送与应用版本匹配的标签（例如 `v0.1.3`）后，四个构建任务全部成功时，工作流会将原始安装包上传到 [GitHub Releases](https://github.com/greezen/DevKit/releases)。新 Release 使用 `docs/releases/<标签>.md` 中的更新说明，在四个附件通过 SHA-256 核对后发布。已有 Release 缺少附件时，分支构建也可从其标签对应的成功构建中补传。已上传的同名附件会保留。
 
 打开 [Desktop packages 构建记录](https://github.com/greezen/DevKit/actions/workflows/desktop.yml)，选择一次成功的运行，在页面底部的 **Artifacts** 下载对应平台的安装包。

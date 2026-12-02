@@ -25,10 +25,15 @@ static CFStringRef currentFocus;
 static NSMutableString *editor;
 static NSNotificationCenter *notifications;
 static CFIndex selectedLength;
+static CFRange markedRange;
 static bool emptyAccessibilityHost, missingCharacterCount;
 static NSNumber *characterCountOverride;
 static NSString *editorBundle;
 static CFStringRef editorRole = CFSTR("AXTextArea");
+static CFStringRef webAttribute, fieldSubrole;
+static bool fieldEnabled = true, valueWritable = true;
+static AXError webMetadataError = kAXErrorSuccess;
+static bool changeFocusDuringEditCheck;
 static NSString *requestedAttribute;
 static bool permitNativeEdit;
 static unsigned postedDeletes, postedChunks, directWrites;
@@ -54,6 +59,10 @@ static AXError privateAttribute(AXUIElementRef element, CFStringRef attribute, C
     assert(element != NULL);
     if (CFEqual(attribute, kAXFocusedUIElementAttribute)) *out = CFRetain(currentFocus);
     else if (CFEqual(attribute, kAXRoleAttribute)) *out = CFRetain(editorRole);
+    else if (CFEqual(attribute, (__bridge CFStringRef)NSAccessibilityTextInputMarkedRangeAttribute)) {
+        if (!markedRange.length) return kAXErrorNoValue;
+        *out = AXValueCreate(kAXValueCFRangeType, &markedRange);
+    }
     else if (CFEqual(attribute, kAXNumberOfCharactersAttribute)) {
         if (missingCharacterCount) return kAXErrorAttributeUnsupported;
         *out = CFBridgingRetain(characterCountOverride ?: @(emptyAccessibilityHost ? 0 : editor.length));
@@ -64,7 +73,19 @@ static AXError privateAttribute(AXUIElementRef element, CFStringRef attribute, C
         if (!readableRange) return kAXErrorAttributeUnsupported;
         CFRange caret = CFRangeMake(emptyAccessibilityHost ? 0 : (CFIndex)editor.length - selectedLength, selectedLength);
         *out = AXValueCreate(kAXValueCFRangeType, &caret);
-    } else { assert(CFEqual(attribute, kAXSubroleAttribute)); *out = NULL; }
+    } else { assert(CFEqual(attribute, kAXSubroleAttribute)); *out = fieldSubrole ? CFRetain(fieldSubrole) : NULL; }
+    return kAXErrorSuccess;
+}
+static AXError privateAttributeNames(AXUIElementRef element, CFArrayRef *out) {
+    assert(element);
+    if (webMetadataError != kAXErrorSuccess) return webMetadataError;
+    *out = CFBridgingRetain(webAttribute ? @[(__bridge NSString *)webAttribute] : @[]);
+    return kAXErrorSuccess;
+}
+static AXError privateAttributes(AXUIElementRef element, CFArrayRef names, AXCopyMultipleAttributeOptions options, CFArrayRef *out) {
+    assert(element && options == kAXCopyMultipleAttributeOptionStopOnError);
+    assert(([(__bridge NSArray *)names isEqual:@[(__bridge NSString *)kAXRoleAttribute, (__bridge NSString *)kAXEnabledAttribute]]));
+    *out = CFBridgingRetain(@[(__bridge NSString *)editorRole, @(fieldEnabled)]);
     return kAXErrorSuccess;
 }
 static AXError privateText(AXUIElementRef element, CFStringRef attribute, CFTypeRef value, CFTypeRef *out) {
@@ -79,6 +100,12 @@ static AXError privateTimeout(AXUIElementRef element, float timeout) {
     return kAXErrorSuccess;
 }
 static AXError privateSettable(AXUIElementRef element, CFStringRef attribute, Boolean *settable) {
+    if (CFEqual(attribute, kAXValueAttribute)) {
+        assert(element);
+        if (changeFocusDuringEditCheck) currentFocus = CFSTR("new field");
+        *settable = valueWritable;
+        return kAXErrorSuccess;
+    }
     assert(CFEqual(element, editorFocus) && permitNativeEdit);
     assert(CFEqual(attribute, kAXSelectedTextRangeAttribute) || CFEqual(attribute, kAXSelectedTextAttribute));
     *settable = true;
@@ -157,8 +184,11 @@ static CGEventRef privateKeyboardEvent(CGEventSourceRef source, CGKeyCode code, 
 #define IsSecureEventInputEnabled() false
 #define AXUIElementCreateApplication privateApp
 #define AXUIElementCopyAttributeValue privateAttribute
+#define AXUIElementCopyAttributeNames privateAttributeNames
+#define AXUIElementCopyMultipleAttributeValues privateAttributes
 #define AXUIElementCopyParameterizedAttributeValue privateText
 #define AXUIElementGetTypeID() CFStringGetTypeID()
+#define AXUIElementGetPid(element, pid) ((void)(element), (void)(pid), kAXErrorInvalidUIElement)
 #define AXUIElementSetMessagingTimeout privateTimeout
 #define AXUIElementIsAttributeSettable privateSettable
 #define AXUIElementSetAttributeValue privateSet
@@ -325,6 +355,23 @@ static void testDelayedAccessibilityText(void) {
     readableRange = true;
     editor = [NSMutableString stringWithString:@":ttt"];
     assert(currentSample(RequireSuffix, &revision, &caret, &verified) && verified && caret == 4 && rangeReads == 1);
+    for (NSString *width in @[@"：ttt", @":ｔｔｔ", @"：ｔtｔ"]) {
+        [editor setString:[@"前🌙" stringByAppendingString:width]];
+        assert(currentSample(RequireSuffix, &revision, &caret, &verified) && verified && caret == (int64_t)editor.length);
+    }
+    // Neither case nor other compatibility characters should pass a width-only comparison.
+    for (NSString *other in @[@"：ｔＴｔ", @"：ttⓣ", @"：ｔｔ文"]) {
+        [editor setString:other];
+        assert(!currentSample(RequireSuffix, &revision, &caret, &verified));
+    }
+    [editor setString:@"：ｔｔｔ"];
+    markedRange = CFRangeMake(1, 3);
+    assert(!currentSample(TrackWithoutRange, &revision, &caret, &verified) && !verified);
+    assert(dk_mac_replace(editorPid, (AXUIElementRef)editorFocus, 4, (const uint8_t *)":ttt", 4,
+                          (const uint8_t *)"1111", 4, &revision, fixtureValid, RequireSuffix) == 1);
+    assert([editor isEqual:@"：ｔｔｔ"]);
+    markedRange = CFRangeMake(0, 0);
+    assert(currentSample(RequireSuffix, &revision, &caret, &verified) && verified);
 
     for (NSString *stale in @[@":tt", @"preceding:tt"]) {
         [editor setString:stale];
@@ -375,6 +422,7 @@ static void testEmptyEditorProxy(void) {
     int64_t caret = -1;
     editorRole = kAXTextAreaRole;
     editorBundle = @"com.microsoft.VSCode";
+    webAttribute = kAXDOMClassListAttribute;
     emptyAccessibilityHost = readableRange = permitNativeEdit = true;
     editor = [NSMutableString string];
     Session session = {.deferEdit = true};
@@ -427,6 +475,7 @@ static void testEmptyEditorProxy(void) {
     typeInPrivateEditor(colon);
     assert(session.lastMode == RequireSuffix);
     dk_mac_watch_stop(watch);
+    webAttribute = NULL;
     emptyAccessibilityHost = permitNativeEdit = false;
 }
 
@@ -444,7 +493,7 @@ static void testEditorInput(void) {
                               @"AXManualAccessibility" : @"AXEnhancedUserInterface";
         assert([requestedAttribute isEqualToString:attribute]);
         pid_t pid = 0;
-        assert(!copyTarget(&pid, 0.04));
+        assert(!copyTarget(&pid, 0.04, NULL));
         editorRole = kAXTextAreaRole;
         requestedAttribute = nil;
         prepareEditorAccessibility(front);
@@ -466,7 +515,96 @@ static void testEditorInput(void) {
     assert(dk_mac_replace(editorPid, (AXUIElementRef)editorFocus, 4, (const uint8_t *)":ttt", 4,
                           (const uint8_t *)"1111", 4, &revision, fixtureValid, RequireSuffix) == 0);
     assert([editor isEqualToString:@"1111"] && directWrites == 1 && postedDeletes == 0);
+    // The web engine can be embedded in an otherwise unknown native application.
+    editorBundle = @"test.app.with.embedded.form";
+    for (NSString *name in @[(__bridge NSString *)kAXDOMClassListAttribute, (__bridge NSString *)kAXDOMIdentifierAttribute]) {
+        webAttribute = (__bridge CFStringRef)name;
+        [editor setString:@":ttt"];
+        postedDeletes = directWrites = 0;
+        assert(dk_mac_replace(editorPid, (AXUIElementRef)editorFocus, 4, (const uint8_t *)":ttt", 4,
+                              (const uint8_t *)"1111", 4, &revision, fixtureValid, RequireSuffix) == 0);
+        assert([editor isEqualToString:@"1111"] && directWrites == 0 && postedDeletes == 4);
+    }
+    // UTF-8 byte length is not the number of Backspace events needed for fullwidth text.
+    NSData *wide = [@"：ｔｔｔ" dataUsingEncoding:NSUTF8StringEncoding];
+    [editor setString:@"前🌙：tｔt"];
+    postedDeletes = 0;
+    assert(dk_mac_replace(editorPid, (AXUIElementRef)editorFocus, editor.length, wide.bytes, wide.length,
+                          (const uint8_t *)"1111", 4, &revision, fixtureValid, RequireSuffix) == 0);
+    assert([editor isEqual:@"前🌙1111"] && postedDeletes == 4);
+    fieldSubrole = kAXSecureTextFieldSubrole;
+    [editor setString:@":ttt"];
+    postedDeletes = directWrites = 0;
+    assert(dk_mac_replace(editorPid, (AXUIElementRef)editorFocus, 4, (const uint8_t *)":ttt", 4,
+                          (const uint8_t *)"1111", 4, &revision, fixtureValid, RequireSuffix) == 1);
+    assert([editor isEqualToString:@":ttt"] && !postedDeletes && !directWrites);
+    fieldSubrole = webAttribute = NULL;
+    editorBundle = nil;
     permitNativeEdit = false;
+}
+
+static void testWebEditingPermission(void) {
+    bool revision = true, verified = false;
+    int64_t caret = -1;
+    editor = [NSMutableString stringWithString:@":ttt"];
+    permitNativeEdit = true;
+    struct { CFStringRef marker, role; WebControlKind kind; } controls[] = {
+        {NULL, kAXTextFieldRole, NonWebControl},
+        {kAXDOMIdentifierAttribute, kAXTextFieldRole, SingleLineWebControl},
+        {kAXDOMClassListAttribute, kAXComboBoxRole, SingleLineWebControl},
+        {kAXDOMIdentifierAttribute, kAXTextAreaRole, MultilineWebControl},
+    };
+    for (size_t i = 0; i < sizeof(controls) / sizeof(controls[0]); ++i) {
+        webAttribute = controls[i].marker;
+        editorRole = controls[i].role;
+        WebInput input;
+        pid_t pid = 0;
+        AXUIElementRef target = copyTarget(&pid, 0.04, &input);
+        assert(target && pid == editorPid && input.kind == controls[i].kind);
+        CFRelease(target);
+    }
+    // A browser with an unknown Tab binding must keep both the trigger and the original focus.
+    postedDeletes = postedChunks = 0;
+    assert(dk_mac_replace(editorPid, (AXUIElementRef)editorFocus, 4, (const uint8_t *)":ttt", 4,
+                          (const uint8_t *)"\tcode", 5, &revision, fixtureValid, RequireSuffix) == 2);
+    assert([editor isEqual:@":ttt"] && !postedDeletes && !postedChunks);
+    struct { CFStringRef role; bool enabled, writable; } rejected[] = {
+        {kAXTextFieldRole, true, false}, {kAXTextAreaRole, true, false}, // HTML readonly, caret remains selectable.
+        {kAXTextFieldRole, false, true}, // WebKit can mark a disabled field's AXValue as writable.
+        {kAXButtonRole, true, false}, {kAXSliderRole, true, true}, {CFSTR("AXWebArea"), true, false},
+    };
+    NSEvent *colon = key(kVK_ANSI_Semicolon, kCGEventFlagMaskShift, @":", false);
+    NSEvent *letter = key(kVK_ANSI_T, 0, @"t", false);
+    Session session = {.deferEdit = true};
+    void *watch = start(&session);
+    for (size_t i = 0; i < sizeof(rejected) / sizeof(rejected[0]); ++i) {
+        // The field can become read-only while a previously matched script runs.
+        editorRole = kAXComboBoxRole;
+        fieldEnabled = valueWritable = true;
+        assert(currentSample(RequireSuffix, &revision, &caret, &verified) && verified);
+        editorRole = rejected[i].role;
+        fieldEnabled = rejected[i].enabled;
+        valueWritable = rejected[i].writable;
+        for (NSEvent *event in @[colon, letter, letter, letter]) handler(event);
+        assert(!session.hits && !tracking(&session));
+        assert(!currentSample(TrackWithoutRange, &revision, &caret, &verified) && rangeReads == 0);
+        postedDeletes = postedChunks = directWrites = 0;
+        assert(dk_mac_replace(editorPid, (AXUIElementRef)editorFocus, 4, (const uint8_t *)":ttt", 4,
+                              (const uint8_t *)"1111", 4, &revision, fixtureValid, RequireSuffix) == 1);
+        assert([editor isEqual:@":ttt"] && !postedDeletes && !postedChunks && !directWrites);
+    }
+    fieldEnabled = valueWritable = true;
+    editorRole = kAXTextAreaRole;
+    changeFocusDuringEditCheck = true;
+    assert(!currentSample(RequireSuffix, &revision, &caret, &verified));
+    changeFocusDuringEditCheck = false;
+    currentFocus = editorFocus;
+    webMetadataError = kAXErrorCannotComplete;
+    assert(!currentSample(RequireSuffix, &revision, &caret, &verified));
+    webMetadataError = kAXErrorSuccess;
+    webAttribute = NULL;
+    permitNativeEdit = false;
+    dk_mac_watch_stop(watch);
 }
 
 int main(void) {
@@ -504,7 +642,13 @@ int main(void) {
         assert(candidateKey(key(aKey.code, kCGEventFlagMaskAlphaShift, nil, true), true) == 'A');
         assert(candidateKey(key(kVK_ANSI_Semicolon, kCGEventFlagMaskShift, @";", true), true) == -1);
         assert(candidateKey(key(kVK_ANSI_A, 0, @"a", false), false) == -1);
-        assert(candidateKey(key(kVK_ANSI_A, 0, @"：", false), false) == -1);
+        assert(candidateKey(key(kVK_ANSI_A, 0, @"：", false), false) == ':');
+        assert(candidateKey(key(kVK_ANSI_A, 0, @"Ａ", false), true) == 'A');
+        assert(candidateKey(key(kVK_ANSI_A, 0, @"ａ", false), true) == 'a');
+        assert(candidateKey(key(kVK_ANSI_A, 0, @"９", false), true) == '9');
+        assert(candidateKey(key(kVK_ANSI_A, 0, @"＿", false), true) == '_');
+        assert(candidateKey(key(kVK_ANSI_A, 0, @"－", false), true) == '-');
+        assert(candidateKey(key(kVK_ANSI_A, 0, @"ⓐ", false), true) == -1);
         assert(candidateKey(key(kVK_ANSI_A, 0, @"中", false), true) == -1);
         assert(candidateKey(key(kVK_ANSI_A, 0, @":a", false), true) == -1);
         assert(candidateKey(key(kVK_Delete, 0, nil, false), true) == -2);
@@ -542,6 +686,7 @@ int main(void) {
         testDelayedAccessibilityText();
         testEditorInput();
         testEmptyEditorProxy();
+        testWebEditingPermission();
         puts("Private macOS monitor passed main-thread delivery, restart, modifiers, and text synchronization.");
     }
     return 0;

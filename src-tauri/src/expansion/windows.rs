@@ -1,4 +1,5 @@
 use super::{Engine, Key};
+use crate::snippets::trigger;
 use std::{
     cell::RefCell,
     io,
@@ -108,9 +109,12 @@ fn observe(engine: &Arc<Engine>, event: &KBDLLHOOKSTRUCT) {
     let layout = unsafe { GetKeyboardLayout(target.thread) };
     let tracking = engine.tracking();
     if !tracking {
-        // Compare the virtual key with the active layout's colon without decoding other input.
-        let colon = unsafe { VkKeyScanExW(b':' as u16, layout) };
-        if colon == -1 || (colon as u16 & 0xff) != vk {
+        // Both colon widths can have their own physical key on the active layout.
+        let is_colon_key = [':', '：'].into_iter().any(|symbol| {
+            let key = unsafe { VkKeyScanExW(symbol as u16, layout) };
+            key != -1 && (key as u16 & 0xff) == vk
+        });
+        if !is_colon_key {
             engine.interrupt();
             return;
         }
@@ -135,10 +139,10 @@ fn observe(engine: &Arc<Engine>, event: &KBDLLHOOKSTRUCT) {
             layout,
         )
     };
-    if length == 1 && character[0] < 128 {
-        let byte = character[0] as u8;
-        if byte == b':'
-            || (tracking && (byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')))
+    if length == 1 {
+        if let Some(byte) = char::from_u32(u32::from(character[0]))
+            .and_then(trigger::ascii)
+            .filter(|byte| tracking || *byte == b':')
         {
             engine.key(target, Key::Ascii(byte));
             return;
@@ -274,7 +278,7 @@ unsafe fn trigger_at_caret(focused: &IUIAutomationElement, trigger: &str) -> boo
         {
             return Some(false);
         }
-        let count = trigger.len() as i32;
+        let count = trigger.chars().count() as i32;
         if range
             .MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Character, -count)
             .ok()?
@@ -283,9 +287,17 @@ unsafe fn trigger_at_caret(focused: &IUIAutomationElement, trigger: &str) -> boo
             return Some(false);
         }
         let before = range.GetText(count).ok()?;
-        Some(before.iter().copied().eq(trigger.encode_utf16()))
+        // An IME can commit a full-width glyph for a key that ToUnicodeEx reported as ASCII.
+        Some(matches_trigger(&before, trigger))
     };
     matches().unwrap_or(false)
+}
+
+fn matches_trigger(before: &[u16], canonical: &str) -> bool {
+    before.len() == canonical.len()
+        && before.iter().zip(canonical.bytes()).all(|(&unit, byte)| {
+            char::from_u32(u32::from(unit)).and_then(trigger::ascii) == Some(byte)
+        })
 }
 
 unsafe fn runtime_id(trigger: &str) -> Option<Vec<i32>> {
@@ -380,7 +392,7 @@ pub(super) fn replace(
     valid: &dyn Fn() -> bool,
 ) -> Result<(), String> {
     let mut inputs = Vec::new();
-    for _ in 0..trigger.len() {
+    for _ in trigger.chars() {
         push_key(&mut inputs, VK_BACK, 0, 0);
     }
     for unit in text.encode_utf16() {
@@ -408,4 +420,20 @@ pub(super) fn replace(
         return Err("系统未完成替换。请确认目标窗口与 DevKit 权限级别相同。".into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::matches_trigger;
+
+    #[test]
+    fn compares_the_actual_utf16_suffix_at_the_caret() {
+        let check = |s: &str| matches_trigger(&s.encode_utf16().collect::<Vec<_>>(), ":aB_9-");
+        assert!(check("：ａＢ＿９－"));
+        assert!(check(":ａB＿9-"));
+        assert!(!check("：ＡＢ＿９－"));
+        assert!(!check("：ａＢ＿９—"));
+        assert!(!check("前：ａＢ＿９－"));
+        assert!(!check("：ａＢ＿９"));
+    }
 }

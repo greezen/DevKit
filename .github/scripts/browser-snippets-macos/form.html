@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>DevKit fixture page</title>
+<style>[contenteditable] {white-space: pre-wrap}</style>
+<body>
+<input id="plain" aria-label="plain">
+<input data-case="unclassified" aria-label="unclassified">
+<form id="controlled-form">
+  <input id="controlled" aria-label="controlled">
+  <button type="submit">Submit form</button>
+</form>
+<textarea id="multiline" aria-label="multiline"></textarea>
+<div id="rich" aria-label="rich" role="textbox" aria-multiline="true" contenteditable="true"></div>
+<div aria-label="plainrich" data-case="plainrich" contenteditable="true"></div>
+<input id="secret" aria-label="secret" type="password">
+<input id="readonly" aria-label="readonly" readonly>
+<button id="button" aria-label="button">Test button</button>
+<script>
+let model = '';
+let events = [];
+const fieldName = field => field === document.body ? 'page' : field.id || field.dataset.case;
+function focused() { return fieldName(document.activeElement); }
+for (const type of ['keyup','beforeinput','input','paste','submit']) {
+  document.addEventListener(type, event => {
+    if (type === 'submit') event.preventDefault();
+    events.push({type, target:fieldName(event.target), active:focused(), trusted:event.isTrusted,
+                 inputType:event.inputType});
+    if (type === 'input' && event.target.id === 'controlled') {
+      model = event.target.value;
+      renderControlled();
+    }
+  });
+}
+function renderControlled() {
+  const field = document.getElementById('controlled');
+  if (field.value !== model) field.value = model;
+}
+function control(id) {
+  if (id === 'page') return document.body;
+  return document.getElementById(id) || document.querySelector('[data-case="' + id + '"]');
+}
+function prepare(id, before, after, direction = 'ltr') {
+  const field = control(id);
+  field.dir = direction;
+  if (field === document.body) document.activeElement.blur();
+  else field.focus();
+  if (field.isContentEditable) {
+    field.textContent = before + after;
+    getSelection().collapse(field.firstChild, before.length);
+  } else if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+    field.value = before + after;
+    field.setSelectionRange(before.length,before.length);
+  }
+  if (id === 'controlled') model = field.value;
+  events = [];
+}
+function snapshot(id) {
+  const field = control(id);
+  let caret = field.selectionStart;
+  if (field.isContentEditable) {
+    // Preserve block newlines in the prefix by subtracting the single-node suffix.
+    const sel = getSelection();
+    const tail = document.createRange();
+    tail.selectNodeContents(field);
+    tail.setStart(sel.focusNode,sel.focusOffset);
+    caret = field.innerText.length - tail.toString().length;
+  }
+  return {text:field.isContentEditable ? field.innerText : field.value,
+          model: id === 'controlled' ? model : null, focused:focused(), caret, events:[...events]};
+}
+</script></body></html>

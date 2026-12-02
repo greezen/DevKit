@@ -36,6 +36,19 @@ test('browser preview stores scripts as data and refuses to run them', () => {
   assert.equal(store.list()[0].kind, 'powershell');
 });
 
+test('mixed-width triggers share one spelling and preserve case and body', () => {
+  const store = library();
+  const body = '：ＳiＧ－１＿２';
+  assert.equal(store.save({ ...initial, trigger: body, body }).trigger, ':SiG-1_2');
+  assert.equal(store.render(initial.id), body);
+  assert.throws(() => store.save({ ...initial, id: '2', trigger: ':ＳiG-１_2' }), /已被使用/);
+  assert.throws(() => store.save({ ...initial, id: '2', trigger: '：ＳiＧ' }), /前缀/);
+  store.save({ ...initial, id: '3', trigger: ':sig' });
+  for (const token of ['：Ⓐ', '：K', '：①', '：ﬂ', '：中']) {
+    assert.throws(() => store.save({ ...initial, trigger: token }), /缩写/);
+  }
+});
+
 test('preview preserves a complete PHP CLI file without running it', () => {
   const store = library();
   const snippet = { ...initial, kind: 'php', body: '<?php\necho "你好 PHP", PHP_EOL;\n' };

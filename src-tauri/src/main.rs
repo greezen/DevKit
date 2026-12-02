@@ -7,6 +7,8 @@ mod pin;
 mod snippets;
 
 use std::sync::Mutex;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, WebviewWindowBuilder, WindowEvent};
 
 struct MainWindowActivation(Mutex<()>);
@@ -47,6 +49,23 @@ fn activate_main(app: &AppHandle) {
     });
 }
 
+fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show-main", "显示主窗口", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit-devkit", "退出 DevKit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let mut tray = TrayIconBuilder::new().tooltip("DevKit").menu(&menu);
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.on_menu_event(|app, event| match event.id().as_ref() {
+        "show-main" => activate_main(app),
+        "quit-devkit" => app.exit(0),
+        _ => {}
+    })
+    .build(app)?;
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -57,13 +76,22 @@ fn main() {
         .manage(expansion::Expansion::default())
         .setup(|app| {
             app.manage(MainWindowActivation(Mutex::new(())));
+            if let Err(err) = setup_tray(app.handle()) {
+                // Launching DevKit again still restores the main window on desktops without a tray.
+                eprintln!("无法创建 DevKit 托盘图标：{err}");
+            }
             expansion::setup(app.handle());
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if matches!(event, WindowEvent::Destroyed) {
-                window.state::<pin::Pins>().forget(window.label());
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
+                api.prevent_close();
+                if let Err(err) = window.hide() {
+                    eprintln!("无法隐藏 DevKit 主窗口：{err}");
+                }
             }
+            WindowEvent::Destroyed => window.state::<pin::Pins>().forget(window.label()),
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             clipboard::copy_text,

@@ -1,5 +1,6 @@
 //! Local snippets and their Tauri commands. The lock file is stable across atomic replacements.
 mod runner;
+pub(crate) mod trigger;
 
 use std::collections::HashSet;
 use std::fs::{self, File};
@@ -81,8 +82,11 @@ fn read_from(dir: &Path) -> Result<Vec<StoredSnippet>, String> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(format!("无法打开短语文件：{e}")),
     };
-    let entries: Vec<StoredSnippet> = serde_json::from_reader(BufReader::new(file))
+    let mut entries: Vec<StoredSnippet> = serde_json::from_reader(BufReader::new(file))
         .map_err(|e| format!("无法读取短语 JSON：{e}"))?;
+    for entry in &mut entries {
+        trigger::normalize(&mut entry.trigger);
+    }
     validate(&entries)?;
     Ok(entries)
 }
@@ -125,6 +129,7 @@ fn update<T>(
 }
 
 fn save_to(dir: &Path, mut snippet: StoredSnippet) -> Result<StoredSnippet, String> {
+    trigger::normalize(&mut snippet.trigger);
     if snippet.id.is_empty() {
         snippet.id = uuid::Uuid::new_v4().to_string();
     }

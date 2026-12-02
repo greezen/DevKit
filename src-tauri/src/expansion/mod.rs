@@ -216,7 +216,7 @@ fn read_rules(app: &AppHandle) -> Result<Vec<Rule>, String> {
 // A stable lock file guards both the hook and the persistent flag. Never unlink the lock file:
 // unlinking would let another process lock a new inode while the old owner is still running.
 struct ServiceLease {
-    _lock: File,
+    lock: File,
     flag: PathBuf,
 }
 
@@ -237,7 +237,7 @@ impl ServiceLease {
             TryLockError::Error(err) => format!("无法锁定全局展开服务：{err}"),
         })?;
         Ok(Self {
-            _lock: lock,
+            lock,
             flag: dir.join(ENABLED_FLAG),
         })
     }
@@ -251,6 +251,14 @@ impl ServiceLease {
                 _ => Ok(()),
             }
         }
+    }
+}
+
+impl Drop for ServiceLease {
+    fn drop(&mut self) {
+        // A concurrently starting script may still hold the inherited open file description.
+        // Release ownership when the service stops even if that descriptor has not closed yet.
+        let _ = self.lock.unlock();
     }
 }
 
@@ -475,11 +483,13 @@ mod ownership_tests {
             .unwrap();
         assert!(status.success());
         assert!(owner.flag.is_file());
-        // Normal shutdown or process exit releases only the OS lock; startup can recover the flag.
+        // Hold a duplicate as a forked child can do between fork and exec on Unix.
+        let inherited = owner.lock.try_clone().unwrap();
         drop(owner);
         let mut successor = Service::default();
         successor.disable(dir.path()).unwrap();
         assert!(!dir.path().join(ENABLED_FLAG).exists());
         assert!(ServiceLease::claim(dir.path()).is_ok());
+        drop(inherited);
     }
 }

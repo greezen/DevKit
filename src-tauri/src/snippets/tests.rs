@@ -46,6 +46,33 @@ fn stored_entries_round_trip_after_restart_and_failed_edits_leave_original_bytes
 }
 
 #[test]
+fn fullwidth_triggers_are_canonical_across_save_load_and_collisions() {
+    let folder = tempfile::tempdir().unwrap();
+    let dir = folder.path();
+    let mut raw = text("：ＳiＧ－１＿２");
+    raw.id = "existing".into();
+    raw.body = raw.trigger.clone();
+    fs::write(
+        dir.join("snippets.json"),
+        serde_json::to_vec(&[&raw]).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(read_from(dir).unwrap()[0].trigger, ":SiG-1_2");
+    assert_eq!(
+        render_from(dir, &raw.id, Some(":SiG-1_2"), || true).unwrap(),
+        raw.body
+    );
+    assert!(save_to(dir, text(":ＳiG-１_2"))
+        .unwrap_err()
+        .contains("已被使用"));
+    assert!(save_to(dir, text("：ＳiＧ")).unwrap_err().contains("前缀"));
+    assert_eq!(save_to(dir, text("：ｓiｇ")).unwrap().trigger, ":sig");
+    for other in ["：Ⓐ", "：K", "：①", "：ﬂ", "：中"] {
+        assert!(save_to(dir, text(other)).is_err());
+    }
+}
+
+#[test]
 fn invalid_existing_state_is_reported_without_overwriting_it() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("snippets.json");

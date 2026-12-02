@@ -10,6 +10,7 @@ const disabled = readIds('disabled');
 const favorites = readIds('favorites');
 const panels = new Map();
 const app = document.querySelector('#app');
+const mainWindow = window.__TAURI__?.window?.getCurrentWindow();
 
 app.innerHTML = `
   <aside class="sidebar" id="sidebar">
@@ -31,12 +32,12 @@ app.innerHTML = `
       <label class="theme-picker"><span>外观</span><select id="theme-mode" aria-label="外观"><option value="system">随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
     </header>
     <div class="workspace"><div class="inner"><div id="page-head"></div><div id="content"></div></div></div>
-    <footer class="statusbar"><span><i class="status-dot"></i>就绪</span><button type="button" id="shortcuts">${icon('keyboard', 15)} 快捷键</button></footer>
+    <footer class="statusbar"><span><i class="status-dot"></i>就绪</span><div class="status-actions"><button type="button" id="shortcuts">${icon('keyboard', 15)} 快捷键</button>${mainWindow ? '<button type="button" id="quit">退出 DevKit</button>' : ''}</div></footer>
   </main>
   <dialog id="shortcut-dialog"><div class="dialog-heading"><strong>键盘快捷键</strong><button class="icon-button" aria-label="关闭">${icon('close')}</button></div><dl>
     <div><dt>搜索工具</dt><dd><kbd>${primaryKey}</kbd> <kbd>K</kbd></dd></div>
     <div><dt>格式化 JSON</dt><dd><kbd>${primaryKey}</kbd> <kbd>Enter</kbd></dd></div>
-    <div><dt>关闭弹窗或收起搜索</dt><dd><kbd>Esc</kbd></dd></div></dl></dialog>
+    <div><dt>${mainWindow ? '收起弹层或隐藏主窗口' : '关闭弹窗或收起搜索'}</dt><dd><kbd>Esc</kbd></dd></div></dl></dialog>
   <div id="toast" role="status" aria-live="polite" hidden></div>`;
 
 const $ = selector => app.querySelector(selector);
@@ -252,19 +253,29 @@ search.onkeydown = event => {
   }
 };
 $('#shortcuts').onclick = () => dialog.showModal();
+if (mainWindow) $('#quit').onclick = () => window.__TAURI__.app.exit(0).catch(error => notify(String(error)));
 dialog.querySelector('button').onclick = () => dialog.close();
 document.addEventListener('keydown', event => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     openSearch();
   }
-  if (event.key === 'Escape' && !dialog.open) {
-    if (document.activeElement === search) {
+  if (event.key === 'Escape') {
+    if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229 ||
+        event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || document.querySelector('dialog[open]')) return;
+    const searching = document.activeElement === search;
+    if (searching) {
       search.value = '';
       renderNav();
       search.blur();
     }
-    closeDrawer();
+    if (searching || app.classList.contains('drawer-open')) {
+      event.preventDefault();
+      closeDrawer();
+    } else if (mainWindow) {
+      event.preventDefault();
+      mainWindow.hide().catch(error => notify(String(error)));
+    }
   }
   if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && current === 'json' && !dialog.open) {
     event.preventDefault();

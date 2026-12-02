@@ -1,6 +1,7 @@
 // XInput2 observes only while enabled. Outside a candidate we inspect only keys
 // which can produce ':' on the active keyboard map. XTest pastes a single payload.
 use super::{Engine, Key};
+use crate::snippets::trigger;
 use std::{
     error::Error,
     net::Shutdown,
@@ -30,6 +31,16 @@ const CONTROL: u16 = 4;
 const ALT: u16 = 8;
 const SUPER: u16 = 64;
 const BACKSPACE: u32 = 0xff08;
+
+fn keysym_trigger(keysym: u32) -> Option<u8> {
+    // X11 encodes full-width forms as Unicode keysyms; e.g. U+FF1A is 0x0100ff1a.
+    let codepoint = match keysym {
+        0x00..=0x7f => keysym,
+        0x0100_0000..=0x0110_ffff => keysym - 0x0100_0000,
+        _ => return None,
+    };
+    char::from_u32(codepoint).and_then(trigger::ascii)
+}
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub(super) struct Target {
@@ -70,7 +81,7 @@ impl Keyboard {
             .keysyms
             .chunks(usize::from(keys.keysyms_per_keycode))
             .enumerate()
-            .filter(|(_, symbols)| symbols.contains(&u32::from(b':')))
+            .filter(|(_, symbols)| symbols.iter().any(|&sym| keysym_trigger(sym) == Some(b':')))
             .map(|(i, _)| setup.min_keycode + i as u8)
             .collect();
         let map = conn.get_modifier_mapping()?.reply()?;
@@ -230,6 +241,22 @@ fn observe(
     if !conn.xkb_use_extension(1, 0)?.reply()?.supported {
         return Err("XKB 不可用".into());
     }
+    // An XKB client receives layout changes via XKB notifications. Refresh both the
+    // eligible colon keys and Xlib's cached map when a layout is changed at runtime.
+    let map_parts = xkb::MapPart::KEY_SYMS
+        | xkb::MapPart::KEY_TYPES
+        | xkb::MapPart::MODIFIER_MAP
+        | xkb::MapPart::VIRTUAL_MODS
+        | xkb::MapPart::VIRTUAL_MOD_MAP;
+    conn.xkb_select_events(
+        xkb::ID::USE_CORE_KBD.into(),
+        xkb::EventType::default(),
+        xkb::EventType::NEW_KEYBOARD_NOTIFY | xkb::EventType::MAP_NOTIFY,
+        map_parts,
+        map_parts,
+        &xkb::SelectEventsAux::default(),
+    )?
+    .check()?;
     let mask = xinput::XIEventMask::RAW_KEY_PRESS
         | xinput::XIEventMask::RAW_KEY_RELEASE
         | xinput::XIEventMask::RAW_BUTTON_PRESS;
@@ -272,7 +299,9 @@ fn observe(
                 Event::XinputRawButtonPress(_) => engine.interrupt(),
                 Event::PropertyNotify(event) if event.atom == active => engine.interrupt(),
                 Event::FocusOut(event) if Some(event.event) == watched_window => engine.interrupt(),
-                Event::MappingNotify(_) => {
+                Event::MappingNotify(_)
+                | Event::XkbMapNotify(_)
+                | Event::XkbNewKeyboardNotify(_) => {
                     engine.interrupt();
                     keyboard = Keyboard::open(&conn)?;
                 }
@@ -292,13 +321,14 @@ fn observe(
                         engine.interrupt();
                         continue;
                     }
-                    let key = match keyboard.symbol(&conn, code)? {
-                        BACKSPACE => Key::Backspace,
-                        sym @ 0x21..=0x7e => Key::Ascii(sym as u8),
-                        _ => {
-                            engine.interrupt();
-                            continue;
-                        }
+                    let sym = keyboard.symbol(&conn, code)?;
+                    let key = if sym == BACKSPACE {
+                        Key::Backspace
+                    } else if let Some(byte) = keysym_trigger(sym) {
+                        Key::Ascii(byte)
+                    } else {
+                        engine.interrupt();
+                        continue;
                     };
                     // A just-destroyed focus window is normal when switching applications.
                     match target(&conn, pid) {
@@ -372,7 +402,8 @@ pub(super) fn replace(
     text: &str,
     valid: &dyn Fn() -> bool,
 ) -> Result<(), String> {
-    insert(app, expected, trigger.len(), text, valid).map_err(|e| format!("X11 展开失败：{e}"))
+    insert(app, expected, trigger.chars().count(), text, valid)
+        .map_err(|e| format!("X11 展开失败：{e}"))
 }
 
 fn insert(

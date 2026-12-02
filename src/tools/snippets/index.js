@@ -1,4 +1,4 @@
-import { previewStore, triggerPattern } from './store.js';
+import { normalizeTrigger, previewStore, triggerPattern } from './store.js';
 import './style.css';
 
 const kinds = {
@@ -44,7 +44,7 @@ function mount(container, { icon, copy, notify }) {
               <label>名称<input name="name" placeholder="例如：今天的日期" required autocomplete="off"></label>
               <label>缩写<input name="trigger" placeholder=":today" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
             </div>
-            <p class="phr-hint">冒号后可用 1–32 个英文字母、数字、下划线或连字符，区分大小写。</p>
+            <p class="phr-hint">冒号后可用 1–32 个英文字母、数字、下划线或连字符。全角、半角可混用，字母区分大小写。</p>
             <div class="phr-pair"><label>类型<select name="kind"></select></label>
               <label class="phr-checkbox"><input name="enabled" type="checkbox">启用此短语</label>
             </div>
@@ -117,7 +117,8 @@ function mount(container, { icon, copy, notify }) {
     list.replaceChildren();
     find('[data-count]').textContent = String(records.length);
     const query = search.value.trim().toLowerCase();
-    for (const item of records.filter(row => row.name.toLowerCase().includes(query) || row.trigger.toLowerCase().includes(query))) {
+    const triggerQuery = normalizeTrigger(query);
+    for (const item of records.filter(row => row.name.toLowerCase().includes(query) || row.trigger.toLowerCase().includes(triggerQuery))) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'phr-item';
@@ -213,7 +214,7 @@ function mount(container, { icon, copy, notify }) {
     event.preventDefault();
     const item = draft();
     item.name = item.name.trim();
-    item.trigger = item.trigger.trim();
+    item.trigger = normalizeTrigger(item.trigger.trim());
     if (!item.name) { name.focus(); feedback('请输入短语名称。', true); return; }
     if (!triggerPattern.test(item.trigger)) { trigger.focus(); feedback('缩写格式无效，例如 :today。', true); return; }
     during(async () => {

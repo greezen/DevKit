@@ -58,7 +58,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
             librsvg2-dev libssl-dev patchelf xdg-utils libwayland-dev \
-            xvfb xauth xdotool dbus-x11 python3-gi gir1.2-gtk-3.0
+            xvfb xauth xdotool x11-xserver-utils dbus-x11 python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
 
       - run: npm ci
       - run: npm test
@@ -76,7 +76,15 @@ jobs:
           clang -fobjc-arc -Wall -Wextra -Werror -framework AppKit -framework ApplicationServices -framework Carbon .github/scripts/test_snippets_macos.m "$RUNNER_TEMP/libdevkit-test-matcher.a" -o "$RUNNER_TEMP/test-snippets-macos"
           "$RUNNER_TEMP/test-snippets-macos"
 
-      - name: Test text expansion in another X11 application
+      - name: Test macOS text expansion in web forms
+        if: runner.os == 'macOS'
+        run: |
+          clang -fobjc-arc -Wall -Wextra -Werror -framework AppKit -framework ApplicationServices -framework Carbon -framework WebKit .github/scripts/test_snippets_webkit.m -o "$RUNNER_TEMP/test-snippets-webkit"
+          "$RUNNER_TEMP/test-snippets-webkit"
+          npm install --prefix "$RUNNER_TEMP/devkit-browser" --no-save --package-lock=false --no-audit --no-fund electron@39.2.7
+          python3 .github/scripts/browser-snippets-macos/run.py "$RUNNER_TEMP/devkit-browser/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
+
+      - name: Test text expansion in GTK and web forms on X11
         if: runner.os == 'Linux'
         run: xvfb-run -a dbus-run-session -- /usr/bin/python3 .github/scripts/test_snippets_x11.py src-tauri/target/release/devkit
 
