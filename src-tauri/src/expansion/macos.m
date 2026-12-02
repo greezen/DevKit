@@ -114,13 +114,13 @@ typedef enum { UnknownTabBinding, UnicodeTab, AppKitLiteralTab } WebTabBinding;
 typedef struct { WebControlKind kind; WebTabBinding tab; } WebInput;
 
 static bool getWebControl(AXUIElementRef focus, bool *web, WebTabBinding *tab) {
-    // Browsers publish these attribute names even when the element has no DOM ID or classes.
+    // SDK 15 omits the names for these AX attributes. Browsers expose them even on elements without a DOM ID or classes.
     CFArrayRef supported = NULL;
     AXError error = AXUIElementCopyAttributeNames(focus, &supported);
     NSArray *names = CFBridgingRelease(supported);
     if (error != kAXErrorSuccess || !names) return false;
-    *web = [names containsObject:(__bridge NSString *)kAXDOMClassListAttribute] ||
-           [names containsObject:(__bridge NSString *)kAXDOMIdentifierAttribute];
+    *web = [names containsObject:@"AXDOMClassList"] ||
+           [names containsObject:@"AXDOMIdentifier"];
     // This attribute is published by Chromium, including when embedded in Electron.
     if ([names containsObject:@"ChromeAXNodeId"]) *tab = UnicodeTab;
     return true;
@@ -295,7 +295,7 @@ bool dk_ax_equal(AXUIElementRef a, AXUIElementRef b) { return CFEqual(a, b); }
 
 static bool permitsCommittedInput(AXUIElementRef focus) {
     CFTypeRef value = NULL;
-    AXError error = AXUIElementCopyAttributeValue(focus, (__bridge CFStringRef)NSAccessibilityTextInputMarkedRangeAttribute, &value);
+    AXError error = AXUIElementCopyAttributeValue(focus, CFSTR("AXTextInputMarkedRange"), &value);
     // Some editors don't publish IME state. Keep their existing suffix/focus requirements.
     bool permitted = error == kAXErrorAttributeUnsupported || error == kAXErrorNoValue || error == kAXErrorNotImplemented;
     if (error == kAXErrorSuccess) {

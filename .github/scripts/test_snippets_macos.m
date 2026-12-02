@@ -59,7 +59,7 @@ static AXError privateAttribute(AXUIElementRef element, CFStringRef attribute, C
     assert(element != NULL);
     if (CFEqual(attribute, kAXFocusedUIElementAttribute)) *out = CFRetain(currentFocus);
     else if (CFEqual(attribute, kAXRoleAttribute)) *out = CFRetain(editorRole);
-    else if (CFEqual(attribute, (__bridge CFStringRef)NSAccessibilityTextInputMarkedRangeAttribute)) {
+    else if (CFEqual(attribute, CFSTR("AXTextInputMarkedRange"))) {
         if (!markedRange.length) return kAXErrorNoValue;
         *out = AXValueCreate(kAXValueCFRangeType, &markedRange);
     }
@@ -422,7 +422,7 @@ static void testEmptyEditorProxy(void) {
     int64_t caret = -1;
     editorRole = kAXTextAreaRole;
     editorBundle = @"com.microsoft.VSCode";
-    webAttribute = kAXDOMClassListAttribute;
+    webAttribute = CFSTR("AXDOMClassList");
     emptyAccessibilityHost = readableRange = permitNativeEdit = true;
     editor = [NSMutableString string];
     Session session = {.deferEdit = true};
@@ -517,7 +517,7 @@ static void testEditorInput(void) {
     assert([editor isEqualToString:@"1111"] && directWrites == 1 && postedDeletes == 0);
     // The web engine can be embedded in an otherwise unknown native application.
     editorBundle = @"test.app.with.embedded.form";
-    for (NSString *name in @[(__bridge NSString *)kAXDOMClassListAttribute, (__bridge NSString *)kAXDOMIdentifierAttribute]) {
+    for (NSString *name in @[@"AXDOMClassList", @"AXDOMIdentifier"]) {
         webAttribute = (__bridge CFStringRef)name;
         [editor setString:@":ttt"];
         postedDeletes = directWrites = 0;
@@ -550,9 +550,9 @@ static void testWebEditingPermission(void) {
     permitNativeEdit = true;
     struct { CFStringRef marker, role; WebControlKind kind; } controls[] = {
         {NULL, kAXTextFieldRole, NonWebControl},
-        {kAXDOMIdentifierAttribute, kAXTextFieldRole, SingleLineWebControl},
-        {kAXDOMClassListAttribute, kAXComboBoxRole, SingleLineWebControl},
-        {kAXDOMIdentifierAttribute, kAXTextAreaRole, MultilineWebControl},
+        {CFSTR("AXDOMIdentifier"), kAXTextFieldRole, SingleLineWebControl},
+        {CFSTR("AXDOMClassList"), kAXComboBoxRole, SingleLineWebControl},
+        {CFSTR("AXDOMIdentifier"), kAXTextAreaRole, MultilineWebControl},
     };
     for (size_t i = 0; i < sizeof(controls) / sizeof(controls[0]); ++i) {
         webAttribute = controls[i].marker;
