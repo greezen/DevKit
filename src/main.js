@@ -1,6 +1,7 @@
 import './style.css';
 import { tools } from './registry.js';
 import { icon } from './icons.js';
+import brandIcon from '../src-tauri/icons/128x128.png';
 import { readIds, saveIds } from './storage.js';
 import { initTheme } from './theme.js';
 import { version } from '../package.json';
@@ -14,7 +15,7 @@ const mainWindow = window.__TAURI__?.window?.getCurrentWindow();
 
 app.innerHTML = `
   <aside class="sidebar" id="sidebar">
-    <div class="brand"><span class="brand-mark">${icon('terminal', 28)}</span><span><strong>DevKit</strong><small>开发者工具箱</small></span></div>
+    <div class="brand"><img class="brand-mark" src="${brandIcon}" width="43" height="43" alt=""><span><strong>DevKit</strong><small>开发者工具箱</small></span></div>
     <div class="sidebar-search">${icon('search', 16)}<input id="search" type="search" placeholder="搜索工具…" aria-label="搜索工具"><kbd>${primaryKey} K</kbd></div>
     <nav class="nav-scroll" aria-label="工具导航">
       <div class="nav-heading">工作台</div>

@@ -21,8 +21,7 @@ button svg, a svg { pointer-events: none; }
 #app { height: 100vh; height: 100dvh; display: grid; grid-template-columns: 226px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .sidebar { background: var(--rail); color: var(--text); border-inline-end: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; padding: 32px 15px 0; }
 .brand { display: flex; align-items: center; gap: 12px; margin: 0 9px 33px; }
-.brand-mark { width: 43px; height: 43px; border-radius: 12px; display: grid; place-items: center; color: var(--on-primary); background: linear-gradient(145deg,var(--primary-bg),var(--primary-hover) 85%); box-shadow: 0 3px 9px var(--shadow); }
-.brand-mark svg { stroke-width: 2.8; }
+.brand-mark { display: block; flex-shrink: 0; }
 .brand strong { display: block; font-size: 25px; font-weight: 710; line-height: 1.1; letter-spacing: -1.2px; }
 .brand small { display: block; font-size: 11px; letter-spacing: .08em; margin-top: 4px; color: var(--muted); }
 .sidebar-search { display: flex; align-items: center; gap: 8px; height: 35px; flex: 0 0 auto; margin: 0 3px 27px; padding: 0 8px 0 10px; border-radius: 7px; border: 1px solid var(--border-strong); background: var(--surface-subtle); color: var(--muted); }
