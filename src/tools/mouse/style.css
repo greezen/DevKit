@@ -1,0 +1,29 @@
+@import './rules.css';
+
+.mouse-module { font-size: 13px; }
+.mouse-module :where(h2, h3, p) { margin: 0; }
+.mouse-module :where(h2, h3) { font-size: 14px; font-weight: 620; }
+.mouse-module :where(label) { display: inline-flex; align-items: center; gap: 7px; }
+.mouse-module :where(input[type=checkbox]) { width: 15px; height: 15px; margin: 0; }
+.mouse-module :where(select, input:not([type=checkbox],[type=range],[type=color]), textarea) {
+  font-size: 13px; min-width: 0; border: 1px solid var(--border-strong); border-radius: 6px;
+  padding: 6px 8px; background: var(--surface); color: var(--text);
+}
+.mouse-module :where(textarea) { width: 100%; resize: vertical; font-family: var(--mono); }
+.mouse-module :where(input[type=range]) { accent-color: var(--primary-bg); }
+.mouse-module :where(input[type=color]) { border: 0; background: transparent; cursor: pointer; }
+.mouse-row, .mouse-actions { display: flex; align-items: center; gap: 10px; }
+.mouse-actions { justify-content: flex-end; }
+.mouse-stack { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.mouse-muted { color: var(--muted); font-size: 12px; line-height: 1.6; }
+.mouse-card { padding: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.mouse-engine { padding: 13px 17px; }
+.mouse-engine > div { margin-right: auto; }
+.mouse-engine h2 { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.mouse-engine span { border-radius: 4px; font-size: 11px; font-weight: 550; color: var(--muted); padding: 2px 6px; background: var(--canvas); }
+.mouse-engine span.is-on { color: var(--success); background: var(--success-soft); }
+.mouse-engine p.is-error { color: var(--danger); }
+.mouse-tabs { display: flex; gap: 3px; justify-self: center; margin: 5px 0; border: 1px solid var(--border); border-radius: 10px; padding: 3px; background: var(--surface); }
+.mouse-tabs button { color: var(--muted); font-size: 13px; font-weight: 550; border: 0; padding: 7px 18px; border-radius: 7px; background: transparent; }
+.mouse-tabs button:hover { background: var(--surface-hover); }
+.mouse-tabs button[aria-pressed=true] { color: var(--on-primary); background: var(--primary-bg); }

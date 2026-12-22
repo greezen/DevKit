@@ -81,6 +81,7 @@ function mount(container, { icon, copy, notify }) {
   let changingEngine = false;
   let statusRevision = 0;
   let unlisten;
+  let stopLibrary;
 
   function feedback(text, error = false) {
     find('[data-feedback]').textContent = text;
@@ -297,6 +298,21 @@ function mount(container, { icon, copy, notify }) {
   engineRetry.onclick = () => engine ? changeEngine(true) : refreshStatus();
   const events = window.__TAURI__?.event;
   if (events) {
+    // A new clipboard snippet can be saved while this editor is detached.
+    // Refresh its list only, keeping any unsaved text and selection intact.
+    events.listen('devkit://snippets-changed', async () => {
+      if (!alive || busy || !loaded) return;
+      try {
+        const rows = await store.list();
+        if (!alive || busy) return;
+        records = rows;
+        showList();
+      } catch (error) {
+        if (alive) feedback(errorText(error), true);
+      }
+    }).then(stop => {
+      if (alive) stopLibrary = stop; else stop();
+    }).catch(() => {});
     events.listen('devkit://expansion-status-changed', refreshStatus).then(stop => {
       if (alive) unlisten = stop; else stop();
     }).catch(() => {
@@ -314,6 +330,7 @@ function mount(container, { icon, copy, notify }) {
     if (dialog.open) dialog.close();
     window.removeEventListener('focus', refreshStatus);
     unlisten?.();
+    stopLibrary?.();
   };
 }
 

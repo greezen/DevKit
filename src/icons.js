@@ -1,5 +1,6 @@
 // All paths use the same 24 px grid so toolbar and navigation controls align.
 const paths = {
+  mouse: '<rect x="5" y="2" width="14" height="20" rx="7"/><path d="M5 10h14M12 2v8"/>',
   json: '<path d="M9 3H7a2 2 0 0 0-2 2v3c0 2-1 3-3 4 2 1 3 2 3 4v3a2 2 0 0 0 2 2h2m6-18h2a2 2 0 0 1 2 2v3c0 2 1 3 3 4-2 1-3 2-3 4v3a2 2 0 0 1-2 2h-2"/>',
   date: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h3"/>',
   jwt: '<rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>',

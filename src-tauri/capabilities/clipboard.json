@@ -1,0 +1,13 @@
+{
+  "identifier": "clipboard",
+  "description": "Local clipboard history panel",
+  "windows": ["clipboard"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "allow-clipboard-history",
+    "allow-save-snippet",
+    "allow-mouse-pick-app"
+  ]
+}

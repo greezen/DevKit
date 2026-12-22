@@ -17,10 +17,7 @@ function sizeLabel(text) {
   const size = bytes(text);
   return size < 1024 ? `${size} B` : `${number.format(Math.round(size / 102.4) / 10)} KiB`;
 }
-function numbers(text) {
-  const lines = text.split('\n').length;
-  return lines <= 10000 ? Array.from({ length: lines }, (_, i) => i + 1).join('\n') : '';
-}
+const maxNumberedLines = 10000;
 
 function highlight(node, value) {
   node.replaceChildren();
@@ -53,7 +50,7 @@ export default {
       <div class="editors">
         <section class="editor input-editor">
           <header class="editor-head"><h2>${icon('file',17)}输入 JSON</h2><button class="small-action" data-sample>载入示例</button></header>
-          <div class="input-code"><pre class="line-numbers" aria-hidden="true"></pre><textarea aria-label="输入 JSON" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="在这里输入或粘贴 JSON…"></textarea></div>
+          <div class="input-code"><pre class="line-numbers" aria-hidden="true"></pre><textarea aria-label="输入 JSON" wrap="soft" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="在这里输入或粘贴 JSON…"></textarea></div>
           <footer class="editor-foot"><span data-in-stats></span><div><button class="footer-action" data-paste title="粘贴剪贴板文本">${icon('clipboard',14)}粘贴</button><button class="icon-button" data-clear aria-label="清空输入" title="清空输入">${icon('eraser',15)}</button></div></footer>
         </section>
         <section class="editor output-editor">
@@ -74,9 +71,17 @@ export default {
     let lastMode = 'format';
 
     function updateInput() {
-      leftGutter.textContent = numbers(input.value);
+      // Mirror logical lines so each number stays beside the first visual row, even after resize.
+      const lines = input.value.split('\n');
+      const count = lines.length <= maxNumberedLines ? lines.length : 0;
+      while (leftGutter.childElementCount > count) leftGutter.lastElementChild.remove();
+      for (let i = 0; i < count; i++) {
+        const row = leftGutter.children[i] || leftGutter.appendChild(document.createElement('span'));
+        const text = lines[i] || '\u200b';
+        if (row.textContent !== text) row.textContent = text;
+      }
       leftGutter.scrollTop = input.scrollTop;
-      find('[data-in-stats]').textContent = `${input.value ? number.format(input.value.split('\n').length) : 0} 行`;
+      find('[data-in-stats]').textContent = `${input.value ? number.format(lines.length) : 0} 行`;
       find('[data-size-in]').textContent = sizeLabel(input.value);
       find('[data-clear]').disabled = !input.value;
     }
@@ -87,12 +92,13 @@ export default {
       output.className = 'highlight' + (message ? ` editor-${kind}-message` : '');
       highlight(output, value);
       if (message) output.textContent = message;
-      rightGutter.textContent = value ? numbers(value) : '';
+      const lines = value ? value.split('\n').length : 0;
+      rightGutter.textContent = lines <= maxNumberedLines ? Array.from({ length: lines }, (_, i) => i + 1).join('\n') : '';
       const scroller = find('.output-code');
       scroller.scrollTop = 0;
       scroller.scrollLeft = 0;
       find('[data-copy]').disabled = !value;
-      find('[data-out-stats]').textContent = `${value ? number.format(value.split('\n').length) : 0} 行`;
+      find('[data-out-stats]').textContent = `${number.format(lines)} 行`;
       find('[data-size-out]').textContent = value ? sizeLabel(value) : '—';
       find('[data-duration]').textContent = '—';
     }

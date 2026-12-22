@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mouse-save"
+description = "Enables the mouse_save command without any pre-configured scope."
+commands.allow = ["mouse_save"]
+
+[[permission]]
+identifier = "deny-mouse-save"
+description = "Denies the mouse_save command without any pre-configured scope."
+commands.deny = ["mouse_save"]

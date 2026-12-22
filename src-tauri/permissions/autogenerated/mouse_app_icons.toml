@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mouse-app-icons"
+description = "Enables the mouse_app_icons command without any pre-configured scope."
+commands.allow = ["mouse_app_icons"]
+
+[[permission]]
+identifier = "deny-mouse-app-icons"
+description = "Denies the mouse_app_icons command without any pre-configured scope."
+commands.deny = ["mouse_app_icons"]

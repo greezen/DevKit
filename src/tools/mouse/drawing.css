@@ -1,0 +1,40 @@
+.mouse-trajectory { flex: none; }
+.mouse-trajectory polyline, .mouse-drawing [data-choices] > svg polyline {
+  fill: none; stroke: #329dff; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2;
+}
+.mouse-trajectory circle { fill: #ff4d6d; }
+
+.mouse-drawing {
+  display: grid; grid-template-columns: minmax(0, 1fr) 68px; gap: 8px;
+  border-block: 1px solid var(--border); padding-block: 10px;
+}
+.mouse-drawing .mouse-row, .mouse-drawing [data-tip] { grid-column: 1 / -1; }
+.mouse-drawing .mouse-row { justify-content: space-between; flex-wrap: wrap; }
+.mouse-drawing [data-categories] { display: flex; gap: 2px; }
+.mouse-drawing button {
+  font-size: 12px; padding: 5px 8px; border-radius: 6px;
+  border: 1px solid transparent; background: transparent;
+}
+.mouse-drawing button:hover { background: var(--surface-hover); }
+.mouse-drawing button[aria-pressed="true"] {
+  background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent);
+}
+.mouse-drawing button:focus-visible { outline-offset: -2px; }
+.mouse-drawing [data-choices] {
+  display: grid; gap: 4px; grid-template-columns: repeat(auto-fit, minmax(40px, 1fr));
+  max-height: 160px; overflow: auto; scrollbar-width: thin;
+}
+.mouse-drawing [data-choices] button {
+  display: grid; justify-items: center; gap: 2px; padding: 4px;
+  font-size: 11px; border-color: var(--border);
+}
+.mouse-drawing [data-choices] > svg {
+  grid-column: 1 / -1; width: 100%; height: 150px; cursor: crosshair; touch-action: none; user-select: none;
+  background: radial-gradient(var(--border-strong) .7px, transparent .8px) 0 0 / 16px 16px;
+  border-radius: 6px; border: 1px dashed var(--border-strong);
+}
+.mouse-drawing [data-preview] {
+  display: grid; place-items: center; border-radius: 6px;
+  background: var(--surface-subtle); color: var(--muted); font-size: 12px;
+}
+.mouse-drawing [data-preview] svg { width: 48px; height: 48px; }

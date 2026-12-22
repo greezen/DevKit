@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mouse-status"
+description = "Enables the mouse_status command without any pre-configured scope."
+commands.allow = ["mouse_status"]
+
+[[permission]]
+identifier = "deny-mouse-status"
+description = "Denies the mouse_status command without any pre-configured scope."
+commands.deny = ["mouse_status"]

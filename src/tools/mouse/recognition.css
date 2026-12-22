@@ -1,0 +1,52 @@
+.mouse-diagnostics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 12px;
+}
+.mouse-diagnostics .mouse-card { align-content: start; }
+.mouse-diagnostics [data-devices] { max-height: 136px; overflow: auto; }
+.mouse-hardware { display: grid; gap: 5px; overflow-wrap: anywhere; }
+.mouse-signals, .mouse-targets {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.mouse-signals span {
+  padding: 8px 0;
+  text-align: center;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--muted);
+  background: var(--surface-subtle);
+}
+.mouse-signals .is-last, .mouse-targets button:enabled:is(:hover, :focus-visible) {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.mouse-signals .is-down, .mouse-targets button.is-binding:enabled {
+  color: var(--on-primary);
+  background: var(--primary-bg);
+  border-color: transparent;
+}
+.mouse-targets { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.mouse-recognition [data-mappings] .mouse-row { border-top: 1px solid var(--border); padding: 4px 0; }
+.mouse-recognition [data-mappings] span { flex: 1; overflow-wrap: anywhere; }
+.mouse-recognition [data-lock] { max-width: 240px; }
+.mouse-recognition .mouse-card > .mouse-row h3 { margin-right: auto; }
+.mouse-recognition .mouse-card > .mouse-row { flex-wrap: wrap; }
+.mouse-block-table { max-height: 240px; overflow: auto; }
+.mouse-block-table table { border-collapse: collapse; width: 100%; white-space: nowrap; font-size: 13px; }
+.mouse-block-table th, .mouse-block-table td { padding: 7px 5px; text-align: center; }
+.mouse-block-table th { position: sticky; top: 0; background: var(--surface-subtle); font-weight: 550; }
+.mouse-block-table td { border-top: 1px solid var(--border); }
+.mouse-block-table tr > :first-child {
+  text-align: left;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mouse-block-table input { vertical-align: middle; }
+.mouse-block-options { display: grid; gap: 12px; grid-template-columns: repeat(4, 1fr); }
+.mouse-blacklist [role=alert] { color: var(--danger); }
+.mouse-blacklist [role=alert]:empty { display: none; }

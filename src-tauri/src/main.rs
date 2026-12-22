@@ -3,6 +3,8 @@
 mod capture;
 mod clipboard;
 mod expansion;
+mod history;
+mod mouse;
 mod pin;
 mod snippets;
 
@@ -10,6 +12,14 @@ use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, WebviewWindowBuilder, WindowEvent};
+
+const LOGIN_ARG: &str = "--autostart";
+
+fn login_launch(args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>) -> bool {
+    args.into_iter()
+        .skip(1)
+        .any(|arg| arg.as_ref() == LOGIN_ARG)
+}
 
 struct MainWindowActivation(Mutex<()>);
 
@@ -67,10 +77,35 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn main() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            activate_main(app)
+    let mut context = tauri::generate_context!();
+    let background = login_launch(std::env::args_os());
+    if background {
+        // Keep the config for show_main_window. Creating even a hidden webview can
+        // take focus and load every tool before the user needs the toolbox.
+        if let Some(main) = context
+            .config_mut()
+            .app
+            .windows
+            .iter_mut()
+            .find(|w| w.label == "main")
+        {
+            main.create = false;
+        }
+    }
+    let startup = tauri_plugin_autostart::Builder::new()
+        .app_name(&context.config().identifier)
+        .arg(LOGIN_ARG)
+        .build();
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.activate_ignoring_other_apps(!background);
+    builder
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !login_launch(args) {
+                activate_main(app);
+            }
         }))
+        .plugin(startup)
         .manage(clipboard::SystemClipboard::default())
         .manage(pin::Pins::default())
         .manage(expansion::Expansion::default())
@@ -81,6 +116,10 @@ fn main() {
                 eprintln!("无法创建 DevKit 托盘图标：{err}");
             }
             expansion::setup(app.handle());
+            #[cfg(target_os = "macos")]
+            mouse::setup(app.handle());
+            #[cfg(target_os = "macos")]
+            history::setup(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -90,6 +129,11 @@ fn main() {
                     eprintln!("无法隐藏 DevKit 主窗口：{err}");
                 }
             }
+            #[cfg(target_os = "macos")]
+            WindowEvent::CloseRequested { api, .. } if window.label() == "clipboard" => {
+                api.prevent_close();
+                let _ = history::dismiss(window.app_handle());
+            }
             WindowEvent::Destroyed => window.state::<pin::Pins>().forget(window.label()),
             _ => {}
         })
@@ -98,6 +142,7 @@ fn main() {
             clipboard::read_text,
             clipboard::read_image,
             clipboard::copy_png,
+            history::clipboard_history,
             capture::list_monitors,
             capture::capture_screen,
             pin::pin_png,
@@ -107,16 +152,40 @@ fn main() {
             snippets::render_snippet,
             expansion::expansion_status,
             expansion::set_expansion_enabled,
+            mouse::mouse_export,
+            mouse::mouse_load,
+            mouse::mouse_save,
+            mouse::mouse_status,
+            mouse::mouse_pick_app,
+            mouse::mouse_app_icons,
             pin::pin_image
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("failed to build DevKit")
         .run(|_app, _event| {
             #[cfg(target_os = "macos")]
             match _event {
                 tauri::RunEvent::Reopen { .. } => activate_main(_app),
-                tauri::RunEvent::Exit => expansion::shutdown(_app),
+                tauri::RunEvent::Exit => {
+                    history::shutdown();
+                    mouse::shutdown();
+                    expansion::shutdown(_app);
+                }
                 _ => {}
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_login_launch_skips_the_toolbox() {
+        assert!(login_launch(["DevKit Preview", LOGIN_ARG]));
+        assert!(login_launch(["DevKit", "-psn_123", LOGIN_ARG]));
+        assert!(!login_launch(["DevKit"]));
+        assert!(!login_launch([LOGIN_ARG]));
+        assert!(!login_launch(["DevKit", "--autostart=false"]));
+    }
 }

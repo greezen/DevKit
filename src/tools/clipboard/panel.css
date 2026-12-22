@@ -1,0 +1,75 @@
+/* The panel owns the viewport, including the space used by the toolbox sidebar. */
+.clip-panel { overflow: hidden; background: var(--surface); }
+.clip-panel .clip-shell { height: 100vh; border: 0; border-radius: 0; }
+.clip-panel .clip-toolbar {
+  gap: 6px;
+  padding: 12px 12px 12px 18px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.clip-panel .clip-toolbar label { gap: 10px; }
+.clip-panel .clip-toolbar input {
+  font-size: 16px;
+  caret-color: var(--accent);
+  -webkit-user-select: text;
+  user-select: text;
+}
+.clip-panel .clip-toolbar input::placeholder { color: var(--muted); }
+.clip-panel .clip-toolbar .icon-button { width: 30px; height: 30px; border-radius: 7px; }
+.clip-panel .clip-toolbar [data-action="closePanel"]:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+.clip-panel .clip-toolbar [data-action="toggle"] span,
+.clip-panel .clip-shell kbd { display: inline-flex; flex-shrink: 0; }
+.clip-panel .clip-shell kbd { align-items: center; padding: 2px 5px; line-height: 1.2; }
+
+.clip-panel .clip-error { padding: 6px 16px; line-height: 1.5; }
+.clip-panel .clip-error span { max-height: 14vh; overflow: auto; }
+.clip-panel .clip-error button { flex-shrink: 0; }
+.clip-panel .clip-panes { grid-template-columns: clamp(245px, 40%, 430px) minmax(0, 1fr); }
+.clip-panel .clip-list { padding: 0 7px 7px; }
+.clip-panel .clip-group { padding: 12px 9px 5px; }
+.clip-panel .clip-list [role="option"] {
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  padding: 7px 9px;
+  line-height: 1.35;
+}
+.clip-panel .clip-symbol { height: 28px; }
+.clip-panel .clip-list time { font-variant-numeric: tabular-nums; }
+.clip-panel .clip-detail { padding: 11px 17px 0; }
+.clip-panel .clip-detail header { margin-bottom: 9px; }
+.clip-panel .clip-detail header button { flex-shrink: 0; }
+.clip-panel .clip-preview { padding: 13px; border-radius: 9px; }
+.clip-panel .clip-detail dl {
+  max-height: 40%;
+  overflow: auto;
+  scrollbar-width: thin;
+  margin: 13px 0;
+  gap: 6px 14px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.clip-panel .clip-empty { min-height: 0; overflow: auto; justify-content: flex-start; }
+.clip-panel .clip-empty > * { flex-shrink: 0; }
+.clip-panel .clip-empty::before, .clip-panel .clip-empty::after { content: ""; margin-block: auto; }
+
+.clip-panel .clip-footer { padding: 7px 12px 7px 17px; gap: 7px; }
+.clip-panel .clip-footer [data-action="paste"] { max-width: 42vw; }
+.clip-panel #toast { bottom: 57px; width: max-content; overflow-wrap: anywhere; }
+.clip-panel .clip-dialog { max-height: calc(100vh - 32px); overflow: auto; }
+.clip-panel .clip-dialog textarea { max-height: 38vh; }
+
+@media (max-height: 470px) {
+  .clip-panel .clip-toolbar { padding-block: 9px; }
+  .clip-panel .clip-detail { padding: 6px 12px 0; }
+  .clip-panel .clip-detail header { margin-bottom: 5px; }
+  .clip-panel .clip-preview { padding: 10px; }
+  .clip-panel .clip-detail dl { margin: 8px 0; gap: 4px 12px; }
+  .clip-panel .clip-prefs .cp-head,
+  .clip-panel .clip-prefs .cp-actions { padding-block: 8px; }
+}
+
+.clip-panel [data-action="favorite"][aria-pressed="true"] { color: var(--accent); }
+.clip-panel [data-action="favorite"][aria-pressed="true"] svg { fill: currentColor; }

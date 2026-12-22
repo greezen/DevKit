@@ -1,0 +1,77 @@
+@import './drawing.css';
+
+.mouse-rules { display: grid; grid-template-columns: clamp(155px, 19%, 245px) minmax(0, 1fr); gap: 12px; }
+.mouse-rules > .mouse-card { padding: 0; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+.mouse-rules footer {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 52px;
+  padding: 9px; border-top: 1px solid var(--border); margin-top: auto;
+}
+.mouse-rules footer button { height: 31px; padding-inline: 7px; }
+.mouse-rule-apps footer button { padding-inline: 10px; }
+.mouse-rules [data-drag]:enabled { cursor: grab; }
+.mouse-rules [data-drop=copy] { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--accent-soft); }
+.mouse-rules [data-drop=before], .mouse-rules tr[data-drop=before] td { box-shadow: inset 0 2px var(--accent); }
+.mouse-rules [data-drop=after], .mouse-rules tr[data-drop=after] td { box-shadow: inset 0 -2px var(--accent); }
+.mouse-rules [data-settings] { margin-left: auto; }
+.mouse-rule-apps h3, .mouse-rule-list th {
+  height: 36px; margin: 0; padding: 0 6px; color: var(--muted); font-size: 12px;
+  background: var(--surface-subtle); font-weight: 550; white-space: nowrap; box-shadow: inset 0 -1px var(--border);
+}
+.mouse-rule-apps h3 { display: flex; align-items: center; padding-left: 16px; }
+.mouse-rule-apps [data-apps] { position: relative; overflow: auto; max-height: 44vh; padding: 6px; }
+.mouse-rule-apps [data-apps] button {
+  display: flex; align-items: center; gap: 9px; width: 100%; height: 36px; padding: 0 9px; font-size: 13px;
+  border: 0; border-radius: 7px; background: transparent; text-align: left;
+}
+.mouse-rule-apps [data-apps] button:hover, .mouse-rule-list tbody tr:hover { background: var(--surface-hover); }
+.mouse-rule-apps button[aria-pressed=true] { background: var(--primary-bg); color: var(--on-primary); font-weight: 550; }
+.mouse-rule-apps button[aria-pressed=true]:hover { background: var(--primary-hover); }
+.mouse-rule-apps span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mouse-rule-apps :is(svg, img) { flex: 0 0 auto; width: 18px; height: 18px; }
+.mouse-rule-apps p { padding: 12px 14px 16px; margin: auto 0 0; }
+.mouse-rule-apps footer { margin-top: 0; }
+.mouse-rule-scroll { position: relative; overflow: auto; max-height: max(300px, 54vh); min-height: 320px; }
+.mouse-rule-list table { width: 100%; min-width: 550px; border-spacing: 0; table-layout: fixed; font-size: 13px; }
+.mouse-rule-list col:is(:first-child, :nth-child(5)) { width: 46px; }
+.mouse-rule-list col:nth-child(2) { width: 64px; }
+.mouse-rule-list col:nth-child(3) { width: 29%; }
+.mouse-rule-list col:nth-child(4) { width: 28%; }
+.mouse-rule-list th { position: sticky; top: 0; z-index: 1; }
+.mouse-rule-list tbody { -webkit-user-select: none; user-select: none; }
+.mouse-rule-list tr[draggable=true] { -webkit-user-drag: element; }
+.mouse-rule-list :is(th, td) { text-align: left; }
+.mouse-rule-list td {
+  height: 36px; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  border-bottom: 1px solid var(--border); cursor: grab;
+}
+.mouse-rule-list :is(th, td):is(:first-child, :nth-child(2), :nth-child(5)) { text-align: center; }
+.mouse-rule-list td:nth-child(2) { font-size: 12px; color: var(--muted); padding: 0; }
+.mouse-rule-list td input[type=checkbox] { margin: 0; width: 16px; height: 16px; vertical-align: middle; }
+.mouse-rule-list tbody tr[aria-selected=true] { background: var(--accent-soft); }
+.mouse-rule-list td button {
+  display: block; width: 100%; height: 32px; border: 0; background: transparent;
+  text-align: left; padding: 0; outline-offset: -2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mouse-rule-list td button:hover { color: var(--accent); }
+.mouse-rule-gesture svg { margin-left: 7px; vertical-align: middle; }
+.mouse-rule-note { color: var(--muted); }
+.mouse-rule-list [data-empty] { text-align: center; padding: 30px 8px; }
+.mouse-module dialog.mouse-rule-dialog { width: min(610px, 94vw); overflow-wrap: anywhere; }
+.mouse-rule-dialog .mouse-stack p { margin: 0; line-height: 1.65; }
+.mouse-rule-dialog [data-body] { margin: 16px 0; font-size: 13px; }
+.mouse-rule-dialog [data-error] { color: var(--danger); font-size: 13px; }
+.mouse-rule-dialog [data-error]:empty { display: none; }
+.mouse-rule-dialog .mouse-row { flex-wrap: wrap; }
+.mouse-rule-dialog [data-modifiers] label { font-weight: 550; font-size: 14px; }
+.mouse-rule-dialog .mouse-drawing { border-bottom: 0; padding-bottom: 0; }
+.mouse-rule-dialog [data-action] { border-block: 1px solid var(--border); padding-block: 14px; }
+.mouse-rule-dialog [data-note], .mouse-rule-dialog input[type=range] { flex: 1; min-width: 0; }
+.mouse-rule-dialog output { font: 12px var(--mono); min-width: 3ch; text-align: right; }
+@media (max-width: 1040px) {
+  .mouse-rules { grid-template-columns: minmax(0, 1fr); }
+  .mouse-rules > .mouse-rule-apps { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .mouse-rule-apps h3, .mouse-rule-apps p { display: none; }
+  .mouse-rule-apps [data-apps] { display: flex; gap: 4px; }
+  .mouse-rule-apps [data-apps] button { flex: 0 0 auto; width: auto; max-width: 200px; }
+  .mouse-rule-apps footer { border-top: 0; }
+}

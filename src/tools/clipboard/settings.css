@@ -1,0 +1,108 @@
+dialog.clip-prefs {
+  width: min(560px, 94vw);
+  max-height: none;
+  padding: 0;
+  font-size: 13px;
+}
+.clip-prefs form {
+  display: flex;
+  flex-direction: column;
+  max-height: min(90vh, 680px);
+}
+.clip-prefs :is(.cp-head, .cp-actions, .cp-row, .cp-add, li) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.clip-prefs .cp-head { padding: 18px 20px 12px; }
+.clip-prefs h2 { font-size: 16px; margin: 0; }
+.clip-prefs h3 { font-size: 13px; margin: 0 0 6px; }
+.clip-prefs .cp-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  padding-inline: 20px;
+  gap: 20px;
+}
+.clip-prefs .cp-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 2px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 550;
+}
+.clip-prefs .cp-tabs button:hover { color: var(--text); }
+.clip-prefs .cp-tabs [aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.clip-prefs .cp-body {
+  padding: 17px 21px;
+  overflow: auto;
+  height: 358px;
+  scrollbar-width: thin;
+}
+.clip-prefs .cp-row { min-height: 39px; }
+.clip-prefs p {
+  margin: 4px 0 9px;
+  color: var(--muted);
+  line-height: 1.55;
+  font-size: 12px;
+}
+.clip-prefs hr { margin: 14px 0 12px; border: 0; border-top: 1px solid var(--border); }
+.clip-prefs :is(select, input:not([type=checkbox])) {
+  min-width: 0;
+  padding: 5px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--surface);
+  height: 31px;
+  font-size: 12px;
+}
+.clip-prefs select, .clip-prefs .cp-key { width: min(178px, 51%); flex-shrink: 0; }
+.clip-prefs input[type=checkbox] { margin: 0; flex-shrink: 0; width: 16px; height: 16px; }
+.clip-prefs .cp-confirm {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12px;
+  padding: 9px;
+  border-radius: 6px;
+  margin-bottom: 6px;
+}
+.clip-prefs .cp-key { position: relative; }
+.clip-prefs .cp-key input[readonly] { width: 100%; padding-right: 30px; cursor: pointer; font-weight: 550; }
+.clip-prefs .cp-key input[readonly]:focus { background: var(--accent-soft); border-color: var(--focus); }
+.clip-prefs .cp-key button { position: absolute; right: 4px; top: 4px; padding: 4px; }
+.clip-prefs .cp-add { gap: 7px; margin-top: 12px; }
+.clip-prefs .cp-add input { flex: 1; font-family: var(--mono); }
+.clip-prefs .cp-add button { height: 31px; padding-inline: 9px; }
+.clip-prefs ul { margin: 10px 0 0; padding: 0; }
+.clip-prefs li {
+  padding: 5px 2px;
+  font: 12px var(--mono);
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.clip-prefs li button:hover { color: var(--danger); background: var(--danger-soft); }
+.clip-prefs .cp-actions {
+  border-top: 1px solid var(--border);
+  background: var(--surface-subtle);
+  padding: 13px 20px;
+}
+.clip-prefs [role=alert] { flex: 1; color: var(--danger); line-height: 1.45; font-size: 12px; overflow-wrap: anywhere; }
+.clip-prefs .cp-actions button { min-width: 68px; }
+.clip-prefs form[inert] .primary-button { opacity: .6; }
+@media (max-width: 430px) {
+  .clip-prefs :is(.cp-head, .cp-tabs, .cp-body, .cp-actions) { padding-inline: 13px; }
+  .clip-prefs .cp-tabs { justify-content: space-between; gap: 4px; }
+  .clip-prefs .cp-tabs svg { display: none; }
+  .clip-prefs .cp-add { flex-wrap: wrap; }
+  .clip-prefs .cp-add input { flex-basis: 120px; }
+  .clip-prefs .cp-actions { flex-wrap: wrap; justify-content: flex-end; }
+  .clip-prefs [role=alert]:not(:empty) { flex-basis: 100%; }
+}

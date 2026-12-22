@@ -3,12 +3,14 @@ import { tools } from './registry.js';
 import { icon } from './icons.js';
 import brandIcon from '../src-tauri/icons/128x128.png';
 import { readIds, saveIds } from './storage.js';
+import { notify } from './notify.js';
+import { initAutostart } from './autostart.js';
 import { initTheme } from './theme.js';
 import { version } from '../package.json';
 
 const primaryKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
 const disabled = readIds('disabled');
-const favorites = readIds('favorites');
+let favorites = readIds('favorites');
 const panels = new Map();
 const app = document.querySelector('#app');
 const mainWindow = window.__TAURI__?.window?.getCurrentWindow();
@@ -33,7 +35,9 @@ app.innerHTML = `
       <label class="theme-picker"><span>外观</span><select id="theme-mode" aria-label="外观"><option value="system">随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
     </header>
     <div class="workspace"><div class="inner"><div id="page-head"></div><div id="content"></div></div></div>
-    <footer class="statusbar"><span><i class="status-dot"></i>就绪</span><div class="status-actions"><button type="button" id="shortcuts">${icon('keyboard', 15)} 快捷键</button>${mainWindow ? '<button type="button" id="quit">退出 DevKit</button>' : ''}</div></footer>
+    <footer class="statusbar"><span><i class="status-dot"></i>就绪</span><div class="status-actions">
+      ${mainWindow ? '<label class="login-start" title="登录后在后台运行，点击托盘菜单可显示主窗口"><input id="autostart" type="checkbox" disabled>登录时自动启动</label>' : ''}
+      <button type="button" id="shortcuts">${icon('keyboard', 15)} 快捷键</button>${mainWindow ? '<button type="button" id="quit">退出 DevKit</button>' : ''}</div></footer>
   </main>
   <dialog id="shortcut-dialog"><div class="dialog-heading"><strong>键盘快捷键</strong><button class="icon-button" aria-label="关闭">${icon('close')}</button></div><dl>
     <div><dt>搜索工具</dt><dd><kbd>${primaryKey}</kbd> <kbd>K</kbd></dd></div>
@@ -43,22 +47,13 @@ app.innerHTML = `
 
 const $ = selector => app.querySelector(selector);
 initTheme($('#theme-mode'));
+if (mainWindow) initAutostart($('#autostart'), window.__TAURI__.autostart, notify);
 const search = $('#search');
 const content = $('#content');
 const heading = $('#page-head');
 const dialog = $('#shortcut-dialog');
 const enabledTools = () => tools.filter(tool => !disabled.has(tool.id));
 let current = '';
-let toastTimer;
-
-function notify(message) {
-  const toast = $('#toast');
-  toast.textContent = message;
-  toast.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { toast.hidden = true; }, 2600);
-}
-
 const invoke = window.__TAURI__?.core?.invoke;
 async function copy(text) {
   if (invoke) return invoke('copy_text', { text });
@@ -208,15 +203,36 @@ function closeDrawer() {
   app.classList.remove('drawer-open');
   $('#backdrop').hidden = true;
 }
+function openWindow(tool) {
+  closeDrawer();
+  tool.openWindow().catch(error => notify(error?.message || String(error)));
+}
+
+app.addEventListener('click', event => {
+  const link = event.target.closest('a[href^="#"]');
+  if (!link) return;
+  const tool = enabledTools().find(item => item.id === link.hash.slice(1));
+  if (!tool?.openWindow) return;
+  event.preventDefault();
+  openWindow(tool);
+});
+
 function showRoute() {
   const requested = location.hash.slice(1);
   const tool = enabledTools().find(item => item.id === (requested || 'json'));
+  if (tool?.openWindow) {
+    history.replaceState(history.state, '', '#' + (current || 'all'));
+    openWindow(tool);
+    if (!current) showRoute();
+    return;
+  }
   current = tool?.id || (['all', 'favorites', 'modules'].includes(requested) ? requested : 'all');
   closeDrawer();
   content.replaceChildren();
   if (tool) mountTool(tool);
   else collection(current);
   renderNav();
+  $('.tool-link[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
   $('.workspace').scrollTop = 0;
 }
 
@@ -247,7 +263,9 @@ search.onkeydown = event => {
     if (first) {
       search.value = '';
       renderNav();
-      location.hash = first.hash;
+      const tool = enabledTools().find(item => item.id === first.dataset.page);
+      if (tool?.openWindow) openWindow(tool);
+      else location.hash = first.hash;
       search.blur();
       closeDrawer();
     }
@@ -257,7 +275,7 @@ $('#shortcuts').onclick = () => dialog.showModal();
 if (mainWindow) $('#quit').onclick = () => window.__TAURI__.app.exit(0).catch(error => notify(String(error)));
 dialog.querySelector('button').onclick = () => dialog.close();
 document.addEventListener('keydown', event => {
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+  if (!event.defaultPrevented && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     openSearch();
   }
@@ -283,5 +301,20 @@ document.addEventListener('keydown', event => {
     content.querySelector('[data-format]')?.click();
   }
 });
+// The mouse rule file drop target handles its own imports. Elsewhere a
+// dropped file must not navigate the main WebView away from DevKit.
+for (const type of ['dragover', 'drop']) {
+  window.addEventListener(type, event => {
+    if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
+  });
+}
 window.addEventListener('hashchange', showRoute);
 showRoute();
+
+window.addEventListener('storage', event => {
+  if (event.key !== 'devkit.favorites') return;
+  favorites = readIds('favorites');
+  if (current === 'favorites') showRoute();
+});
+
+window.__TAURI__?.event?.listen('devkit://clipboard-notice', event => notify(event.payload)).catch(() => {});

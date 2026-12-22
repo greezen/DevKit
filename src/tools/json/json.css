@@ -14,12 +14,15 @@
 .small-action:hover { color: var(--accent); border-color: var(--accent-border); }
 .input-code, .output-code { display: flex; flex: 1; min-height: 0; }
 .line-numbers, .highlight, .input-code textarea { font: 12.5px/1.9 var(--mono); font-variant-ligatures: none; tab-size: 4; padding: 15px 0; margin: 0; }
-.input-code { background: var(--surface); }
+.input-code { position: relative; background: var(--surface); --gutter: calc(5ch + 10px); }
 .line-numbers { min-width: 36px; padding-right: 10px; text-align: right; user-select: none; pointer-events: none; color: var(--muted); background: var(--surface-subtle); }
-.input-code .line-numbers { overflow: hidden; }
-.input-code textarea { white-space: pre; overflow: auto; outline: none; flex: 1; min-width: 0; color: var(--text); border: 0; resize: none; background: transparent; padding-left: 11px; padding-right: 12px; }
+.input-code .line-numbers, .input-code textarea { white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; padding-left: calc(var(--gutter) + 11px); padding-right: 12px; }
+.input-code .line-numbers { position: absolute; inset: 0; text-align: left; clip-path: inset(0 calc(100% - var(--gutter)) 0 0); counter-reset: line; }
+.input-code .line-numbers span { display: block; position: relative; counter-increment: line; }
+.input-code .line-numbers span::before { content: counter(line); position: absolute; right: calc(100% + 16px); white-space: pre; }
+.input-code textarea { outline: none; flex: 1; min-width: 0; color: var(--text); border: 0; resize: none; background: transparent; }
 .input-code textarea::placeholder { color: var(--muted); opacity: 1; }
-.input-code:focus-within { box-shadow: inset 0 0 0 2px var(--focus); }
+.input-code:focus-within::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--focus); pointer-events: none; }
 .output-editor h2 svg { color: var(--accent); }
 .result-status { display: inline-flex; gap: 6px; align-items: center; padding: 3px 7px; border-radius: 5px; font-size: 10px; color: var(--muted); background: var(--surface-subtle); }
 .result-status::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }

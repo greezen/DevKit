@@ -69,6 +69,14 @@ jobs:
       - name: Test native modules
         run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
 
+      - name: Test macOS mouse controls
+        if: runner.os == 'macOS'
+        run: bash .github/scripts/test_mouse_macos.sh
+
+      - name: Test macOS clipboard history with isolated inputs
+        if: runner.os == 'macOS'
+        run: bash .github/scripts/test_history_macos.sh
+
       - name: Test macOS snippet monitor and keyboard decoding
         if: runner.os == 'macOS'
         run: |
